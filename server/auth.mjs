@@ -23,6 +23,15 @@ import {
   isDemoEnabled,
   isSetupTokenRequired,
 } from "./security.mjs";
+import { decryptSecret, encryptSecret } from "./secrets.mjs";
+import {
+  buildOtpAuthUri,
+  generateRecoveryCodes,
+  generateTotpQr,
+  generateTotpSecret,
+  normalizeRecoveryCode,
+  verifyTotp,
+} from "./totp.mjs";
 
 export { getClientIp } from "./security.mjs";
 
@@ -125,8 +134,34 @@ function sanitizeUser(user) {
     role: user.role,
     defaultClinicId: user.default_clinic_id || null,
     avatarUrl: user.avatar_url || "",
+    mfaEnabled: Boolean(user.mfa_enabled),
     createdAt: user.created_at,
   };
+}
+
+export function ensureMfaSchema(db) {
+  const cols = new Set(db.prepare("PRAGMA table_info(users)").all().map((c) => c.name));
+  const add = (col, ddl) => {
+    if (!cols.has(col)) db.exec(`ALTER TABLE users ADD COLUMN ${col} ${ddl}`);
+  };
+  add("mfa_enabled", "INTEGER NOT NULL DEFAULT 0");
+  add("mfa_secret_enc", "TEXT NOT NULL DEFAULT ''");
+  add("mfa_pending_secret_enc", "TEXT NOT NULL DEFAULT ''");
+  add("mfa_recovery_hashes", "TEXT NOT NULL DEFAULT '[]'");
+  add("mfa_last_step", "INTEGER NOT NULL DEFAULT 0");
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS mfa_challenges (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      expires_at TEXT NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      ip TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_mfa_challenges_user ON mfa_challenges (user_id);
+  `);
 }
 
 // ---------------------------------------------------------------------------
@@ -440,7 +475,7 @@ export function getSessionUser(db, req) {
         s.expires_at,
         s.last_seen_at,
         s.created_at AS session_created_at,
-        u.id, u.name, u.email, u.role, u.default_clinic_id, u.active, u.created_at
+        u.id, u.name, u.email, u.role, u.default_clinic_id, u.avatar_url, u.mfa_enabled, u.active, u.created_at
       FROM sessions s
       JOIN users u ON u.id = s.user_id
       WHERE s.token_hash = ?
@@ -601,6 +636,7 @@ function ensureDemoMember(db, key) {
 }
 
 export function hardenInstallation(db, { log = console } = {}) {
+  ensureMfaSchema(db);
   if (!isDemoEnabled()) {
     // Equipe da demo fora do ar quando a demo está desligada.
     for (const p of Object.values(DEMO_TEAM)) {
@@ -646,6 +682,7 @@ function tooMany(res, retryAfterSec, message) {
 }
 
 export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {}) {
+  ensureMfaSchema(db);
   const router = express.Router();
   const accountLimiter = createRateLimiter({ maxAttempts: LOGIN_MAX_FAILS_PER_ACCOUNT });
   const ipLimiter = createRateLimiter({ maxAttempts: LOGIN_MAX_FAILS_PER_IP });
@@ -812,10 +849,229 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
       db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(hashPassword(password), userRow.id);
     }
 
+    if (userRow.mfa_enabled && userRow.mfa_secret_enc) {
+      const now = new Date();
+      try {
+        db.prepare("DELETE FROM mfa_challenges WHERE expires_at <= ?").run(now.toISOString());
+      } catch {
+        // ignora
+      }
+      const mfaToken = makeToken(24);
+      const expiresAt = new Date(now.getTime() + 5 * 60 * 1000).toISOString();
+      db.prepare(`
+        INSERT INTO mfa_challenges (id, user_id, token_hash, expires_at, attempts, ip, created_at)
+        VALUES (?, ?, ?, ?, 0, ?, ?)
+      `).run(makeId("mfa"), userRow.id, hashSecret(mfaToken), expiresAt, ip, now.toISOString());
+      audit(db, req, "auth.mfa_challenge", { userId: userRow.id, status: 200 });
+      return res.json({
+        authenticated: false,
+        mfaRequired: true,
+        mfaToken,
+        user: { name: userRow.name, email: userRow.email },
+        ...getAuthMeta(),
+      });
+    }
+
     const { rawToken } = createSession(db, userRow.id, req);
     setSessionCookie(req, res, rawToken);
     audit(db, req, "auth.login", { userId: userRow.id, status: 200 });
     return res.json(authPayload(userRow));
+  });
+
+  function checkUserMfaCode(userRow, code) {
+    const secret = decryptSecret(userRow.mfa_secret_enc);
+    if (secret) {
+      const totpRes = verifyTotp(secret, code, { lastStep: Number(userRow.mfa_last_step || 0) });
+      if (totpRes.valid) {
+        return { ok: true, method: "totp", step: totpRes.step };
+      }
+    }
+    const norm = normalizeRecoveryCode(code);
+    if (norm.length >= 6) {
+      const hashes = safeJsonParse(userRow.mfa_recovery_hashes, []);
+      const givenHash = Buffer.from(hashSecret(norm), "hex");
+      const matchIdx = hashes.findIndex((h) => {
+        const expected = Buffer.from(String(h || ""), "hex");
+        return expected.length === givenHash.length && crypto.timingSafeEqual(expected, givenHash);
+      });
+      if (matchIdx >= 0) {
+        const remaining = hashes.filter((_, idx) => idx !== matchIdx);
+        return { ok: true, method: "recovery", remaining };
+      }
+    }
+    return { ok: false };
+  }
+
+  router.post("/mfa/verify", (req, res) => {
+    const ip = getClientIp(req);
+    const ipKey = `mfa-ip:${ip}`;
+    const ipGate = ipLimiter.check(ipKey);
+    if (!ipGate.allowed) return tooMany(res, ipGate.retryAfterSec);
+
+    const mfaToken = String(req.body?.mfaToken || "").trim();
+    const code = String(req.body?.code || "").trim();
+    if (!mfaToken || !code) {
+      return res.status(400).json({ error: "Informe o código do autenticador.", code: "MISSING_MFA_CODE" });
+    }
+
+    const ch = db
+      .prepare("SELECT * FROM mfa_challenges WHERE token_hash = ? LIMIT 1")
+      .get(hashSecret(mfaToken));
+
+    if (!ch || new Date(ch.expires_at).getTime() <= Date.now()) {
+      if (ch) db.prepare("DELETE FROM mfa_challenges WHERE id = ?").run(ch.id);
+      ipLimiter.hit(ipKey);
+      return res.status(401).json({
+        error: "Sessão de verificação expirada. Faça login novamente.",
+        code: "MFA_EXPIRED",
+      });
+    }
+
+    const userRow = db.prepare("SELECT * FROM users WHERE id = ? AND active = 1 LIMIT 1").get(ch.user_id);
+    if (!userRow || !userRow.mfa_enabled) {
+      db.prepare("DELETE FROM mfa_challenges WHERE id = ?").run(ch.id);
+      return res.status(401).json({ error: "Verificação inválida.", code: "MFA_INVALID" });
+    }
+
+    const check = checkUserMfaCode(userRow, code);
+    if (!check.ok) {
+      ipLimiter.hit(ipKey);
+      const nextAttempts = Number(ch.attempts || 0) + 1;
+      if (nextAttempts >= 5) {
+        db.prepare("DELETE FROM mfa_challenges WHERE id = ?").run(ch.id);
+      } else {
+        db.prepare("UPDATE mfa_challenges SET attempts = ? WHERE id = ?").run(nextAttempts, ch.id);
+      }
+      audit(db, req, "auth.mfa_failed", { userId: userRow.id, status: 401 });
+      return res.status(401).json({
+        error: nextAttempts >= 5
+          ? "Muitas tentativas incorretas. Faça login novamente."
+          : "Código incorreto ou já utilizado. Tente o próximo código do autenticador.",
+        code: nextAttempts >= 5 ? "MFA_EXPIRED" : "INVALID_MFA_CODE",
+      });
+    }
+
+    db.prepare("DELETE FROM mfa_challenges WHERE id = ?").run(ch.id);
+    if (check.method === "totp") {
+      db.prepare("UPDATE users SET mfa_last_step = ? WHERE id = ?").run(check.step, userRow.id);
+    } else if (check.method === "recovery") {
+      db.prepare("UPDATE users SET mfa_recovery_hashes = ? WHERE id = ?").run(JSON.stringify(check.remaining), userRow.id);
+    }
+
+    const { rawToken } = createSession(db, userRow.id, req);
+    setSessionCookie(req, res, rawToken);
+    audit(db, req, check.method === "recovery" ? "auth.mfa_recovery_login" : "auth.mfa_login", {
+      userId: userRow.id,
+      status: 200,
+    });
+    const fresh = db.prepare("SELECT * FROM users WHERE id = ?").get(userRow.id);
+    return res.json({
+      ...authPayload(fresh),
+      ...(check.method === "recovery"
+        ? { usedRecoveryCode: true, recoveryCodesRemaining: check.remaining.length }
+        : {}),
+    });
+  });
+
+  router.get("/mfa/status", (req, res) => {
+    const session = getSessionUser(db, req);
+    if (!session) return res.status(401).json({ error: "Faça login para continuar.", code: "UNAUTHORIZED" });
+    const row = db
+      .prepare("SELECT mfa_enabled, mfa_recovery_hashes FROM users WHERE id = ? LIMIT 1")
+      .get(session.user.id);
+    const hashes = safeJsonParse(row?.mfa_recovery_hashes, []);
+    return res.json({
+      enabled: Boolean(row?.mfa_enabled),
+      recoveryCodesRemaining: Array.isArray(hashes) ? hashes.length : 0,
+    });
+  });
+
+  router.post("/mfa/setup", async (req, res) => {
+    const session = getSessionUser(db, req);
+    if (!session) return res.status(401).json({ error: "Faça login para continuar.", code: "UNAUTHORIZED" });
+    const row = db.prepare("SELECT id, email, default_clinic_id, mfa_enabled FROM users WHERE id = ?").get(session.user.id);
+    if (!row) return res.status(404).json({ error: "Usuário não encontrado.", code: "NOT_FOUND" });
+
+    const clinic = row.default_clinic_id
+      ? db.prepare("SELECT name FROM clinics WHERE id = ?").get(row.default_clinic_id)
+      : null;
+    const issuer = clinic?.name ? `Pulso - ${clinic.name}` : "Pulso";
+    const secret = generateTotpSecret();
+    const otpauthUri = buildOtpAuthUri({ issuer, accountName: row.email, secret });
+    const qrDataUrl = await generateTotpQr(otpauthUri);
+
+    db.prepare("UPDATE users SET mfa_pending_secret_enc = ? WHERE id = ?").run(encryptSecret(secret), row.id);
+    audit(db, req, "auth.mfa_setup_started", { userId: row.id, status: 200 });
+    return res.json({
+      secret,
+      otpauthUri,
+      qrDataUrl,
+      alreadyEnabled: Boolean(row.mfa_enabled),
+    });
+  });
+
+  router.post("/mfa/enable", (req, res) => {
+    const session = getSessionUser(db, req);
+    if (!session) return res.status(401).json({ error: "Faça login para continuar.", code: "UNAUTHORIZED" });
+    const code = String(req.body?.code || "").trim();
+    const row = db.prepare("SELECT id, mfa_pending_secret_enc FROM users WHERE id = ?").get(session.user.id);
+    const pendingSecret = decryptSecret(row?.mfa_pending_secret_enc);
+    if (!pendingSecret) {
+      return res.status(400).json({ error: "Inicie a configuração do MFA antes de confirmar o código.", code: "MFA_NOT_PENDING" });
+    }
+    const check = verifyTotp(pendingSecret, code);
+    if (!check.valid) {
+      return res.status(400).json({ error: "Código inválido. Confira o número de 6 dígitos no aplicativo autenticador.", code: "INVALID_MFA_CODE" });
+    }
+    const recoveryCodes = generateRecoveryCodes(8);
+    const hashes = recoveryCodes.map((c) => hashSecret(normalizeRecoveryCode(c)));
+    db.prepare(`
+      UPDATE users
+      SET mfa_enabled = 1,
+          mfa_secret_enc = mfa_pending_secret_enc,
+          mfa_pending_secret_enc = '',
+          mfa_recovery_hashes = ?,
+          mfa_last_step = ?
+      WHERE id = ?
+    `).run(JSON.stringify(hashes), check.step, row.id);
+    // Derruba outras sessões ativas ao ativar MFA.
+    db.prepare("DELETE FROM sessions WHERE user_id = ? AND id != ?").run(row.id, session.sessionId);
+    audit(db, req, "auth.mfa_enabled", { userId: row.id, status: 200 });
+    return res.json({
+      ok: true,
+      enabled: true,
+      recoveryCodes,
+      recoveryCodesRemaining: recoveryCodes.length,
+    });
+  });
+
+  router.post("/mfa/disable", async (req, res) => {
+    const session = getSessionUser(db, req);
+    if (!session) return res.status(401).json({ error: "Faça login para continuar.", code: "UNAUTHORIZED" });
+    const password = String(req.body?.password || "").slice(0, 256);
+    const code = String(req.body?.code || "").trim();
+    const row = db.prepare("SELECT * FROM users WHERE id = ?").get(session.user.id);
+    if (!row || !(await verifyPasswordAsync(password, row.password_hash))) {
+      return res.status(401).json({ error: "Senha atual incorreta.", code: "INVALID_CREDENTIALS" });
+    }
+    if (row.mfa_enabled) {
+      const check = checkUserMfaCode(row, code);
+      if (!check.ok) {
+        return res.status(400).json({ error: "Código MFA ou código de recuperação inválido.", code: "INVALID_MFA_CODE" });
+      }
+    }
+    db.prepare(`
+      UPDATE users
+      SET mfa_enabled = 0,
+          mfa_secret_enc = '',
+          mfa_pending_secret_enc = '',
+          mfa_recovery_hashes = '[]',
+          mfa_last_step = 0
+      WHERE id = ?
+    `).run(row.id);
+    db.prepare("DELETE FROM mfa_challenges WHERE user_id = ?").run(row.id);
+    audit(db, req, "auth.mfa_disabled", { userId: row.id, status: 200 });
+    return res.json({ ok: true, enabled: false });
   });
 
   router.post("/demo-login", (req, res) => {

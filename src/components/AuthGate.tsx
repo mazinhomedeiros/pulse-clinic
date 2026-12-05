@@ -54,8 +54,38 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   const [busy, setBusy] = useState(false);
   const [demoBusy, setDemoBusy] = useState<false | "gestao" | "recepcao" | "enfermagem" | "medico">(false);
   const [error, setError] = useState("");
+  const [mfaPending, setMfaPending] = useState<{ token: string; email: string } | null>(null);
+  const [mfaCode, setMfaCode] = useState("");
 
   const strength = passwordStrengthLabel(password);
+
+  async function handleMfaSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!mfaPending) return;
+    setError("");
+    const code = mfaCode.trim();
+    if (!code) {
+      setError("Informe o código de 6 dígitos do autenticador ou um código de recuperação.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const payload = await api.auth.verifyMfa({ mfaToken: mfaPending.token, code });
+      onAuthenticated(payload);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setError(err.message);
+        if (err.code === "MFA_EXPIRED") {
+          setMfaPending(null);
+          setMfaCode("");
+        }
+      } else {
+        setError("Não foi possível validar o código. Tente novamente.");
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -99,6 +129,11 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             setupToken: setupTokenRequired ? setupToken.trim() : undefined,
           })
         : await api.auth.login({ email: email.trim(), password });
+      if (payload.mfaRequired && payload.mfaToken) {
+        setMfaPending({ token: payload.mfaToken, email: payload.user?.email || email.trim() });
+        setMfaCode("");
+        return;
+      }
       onAuthenticated(payload);
     } catch (err) {
       if (err instanceof ApiError) {
@@ -188,15 +223,25 @@ export const AuthGate: React.FC<AuthGateProps> = ({
           <div className="auth-form-top">
             <div>
               <p className="page-eyebrow">
-                {needsSetup ? "Instalação inicial" : "Painel administrativo"}
+                {mfaPending
+                  ? "Verificação em duas etapas"
+                  : needsSetup
+                    ? "Instalação inicial"
+                    : "Painel administrativo"}
               </p>
               <h2 className="auth-form-title">
-                {needsSetup ? "Criar conta administradora." : "Entrar na operação."}
+                {mfaPending
+                  ? "Digite o código do autenticador."
+                  : needsSetup
+                    ? "Criar conta administradora."
+                    : "Entrar na operação."}
               </h2>
               <p className="auth-form-sub">
-                {needsSetup
-                  ? "Defina o responsável da instalação. Leva menos de 30 segundos."
-                  : "Acesse o Raio-X, a Agenda Blindada, o CRM e o Radar SUS."}
+                {mfaPending
+                  ? `Conta: ${mfaPending.email}. Abra seu aplicativo autenticador (Google Authenticator, Authy ou 1Password).`
+                  : needsSetup
+                    ? "Defina o responsável da instalação. Leva menos de 30 segundos."
+                    : "Acesse o Raio-X, a Agenda Blindada, o CRM e o Radar SUS."}
               </p>
             </div>
 
@@ -217,6 +262,49 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             </div>
           )}
 
+          {mfaPending ? (
+            <form className="auth-form" onSubmit={handleMfaSubmit} noValidate>
+              <div className="field">
+                <label className="field-label" htmlFor="auth-mfa-code">
+                  Código MFA (6 dígitos) ou código de recuperação
+                </label>
+                <input
+                  id="auth-mfa-code"
+                  className="input"
+                  type="text"
+                  autoComplete="one-time-code"
+                  autoCapitalize="characters"
+                  spellCheck={false}
+                  autoFocus
+                  placeholder="000000 ou XXXX-XXXX"
+                  value={mfaCode}
+                  onChange={(e) => setMfaCode(e.target.value)}
+                  required
+                />
+                <span className="field-hint">
+                  Caso esteja sem o celular, informe um dos seus códigos de recuperação de uso único.
+                </span>
+              </div>
+
+              <button type="submit" className="btn btn-primary btn-lg" disabled={busy}>
+                <span>{busy ? "Verificando..." : "Confirmar e entrar"}</span>
+                <ArrowRight size={18} strokeWidth={2} />
+              </button>
+
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={busy}
+                onClick={() => {
+                  setMfaPending(null);
+                  setMfaCode("");
+                  setError("");
+                }}
+              >
+                Voltar para e-mail e senha
+              </button>
+            </form>
+          ) : (
           <form className="auth-form" onSubmit={handleSubmit} noValidate>
             {needsSetup && setupTokenRequired && (
               <div className="field">
@@ -341,6 +429,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
               <ArrowRight size={18} strokeWidth={2} />
             </button>
           </form>
+          )}
 
           <div className="auth-links-row">
             <a

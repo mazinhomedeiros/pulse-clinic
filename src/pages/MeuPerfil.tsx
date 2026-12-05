@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Camera, CheckCircle2, LogOut, Moon, ShieldCheck, Sun } from "lucide-react";
-import { api, type MeuPerfil as Perfil } from "../lib/api";
+import { Camera, CheckCircle2, Copy, KeyRound, LogOut, Moon, ShieldCheck, ShieldOff, Sun } from "lucide-react";
+import { api, type MeuPerfil as Perfil, type MfaSetupResponse } from "../lib/api";
 import { ClinicIcon, ClinicStat } from "../components/ClinicStat";
 import { fileToBase64 } from "../components/ExamesPanel";
 import { navigate } from "../lib/router";
@@ -62,6 +62,18 @@ export const MeuPerfil: React.FC<{ theme: "light" | "dark"; onToggleTheme: () =>
   const [enviando, setEnviando] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
+  // MFA (TOTP)
+  const [mfaEnabled, setMfaEnabled] = useState(false);
+  const [mfaRemaining, setMfaRemaining] = useState(0);
+  const [mfaSetup, setMfaSetup] = useState<MfaSetupResponse | null>(null);
+  const [mfaCode, setMfaCode] = useState("");
+  const [mfaRecovery, setMfaRecovery] = useState<string[] | null>(null);
+  const [mfaDisableOpen, setMfaDisableOpen] = useState(false);
+  const [mfaDisablePwd, setMfaDisablePwd] = useState("");
+  const [mfaDisableCode, setMfaDisableCode] = useState("");
+  const [mfaBusy, setMfaBusy] = useState(false);
+  const [mfaFeedback, setMfaFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+
   const fill = (r: Perfil) => {
     setP(r);
     setName(r.user.name);
@@ -77,7 +89,82 @@ export const MeuPerfil: React.FC<{ theme: "light" | "dark"; onToggleTheme: () =>
       .meuPerfil()
       .then(fill)
       .catch((e) => setMsg({ ok: false, text: e instanceof Error ? e.message : "Não deu para carregar." }));
+    api.auth
+      .mfaStatus()
+      .then((s) => {
+        setMfaEnabled(Boolean(s.enabled));
+        setMfaRemaining(Number(s.recoveryCodesRemaining || 0));
+      })
+      .catch(() => {
+        // ignora
+      });
   }, []);
+
+  const iniciarMfa = async () => {
+    setMfaBusy(true);
+    setMfaFeedback(null);
+    setMfaRecovery(null);
+    try {
+      const data = await api.auth.mfaSetup();
+      setMfaSetup(data);
+      setMfaCode("");
+    } catch (e) {
+      setMfaFeedback({ ok: false, text: e instanceof Error ? e.message : "Não deu para iniciar o MFA." });
+    } finally {
+      setMfaBusy(false);
+    }
+  };
+
+  const confirmarMfa = async () => {
+    if (!mfaCode.trim()) return setMfaFeedback({ ok: false, text: "Digite o código de 6 dígitos do autenticador." });
+    setMfaBusy(true);
+    setMfaFeedback(null);
+    try {
+      const r = await api.auth.mfaEnable({ code: mfaCode.trim() });
+      setMfaEnabled(true);
+      setMfaRemaining(r.recoveryCodesRemaining);
+      setMfaRecovery(r.recoveryCodes);
+      setMfaSetup(null);
+      setMfaCode("");
+      setMfaFeedback({ ok: true, text: "MFA ativado! Guarde os códigos de recuperação abaixo em local seguro." });
+    } catch (e) {
+      setMfaFeedback({ ok: false, text: e instanceof Error ? e.message : "Código inválido." });
+    } finally {
+      setMfaBusy(false);
+    }
+  };
+
+  const desativarMfa = async () => {
+    if (!mfaDisablePwd || !mfaDisableCode.trim()) {
+      return setMfaFeedback({ ok: false, text: "Informe sua senha atual e o código MFA." });
+    }
+    setMfaBusy(true);
+    setMfaFeedback(null);
+    try {
+      await api.auth.mfaDisable({ password: mfaDisablePwd, code: mfaDisableCode.trim() });
+      setMfaEnabled(false);
+      setMfaRemaining(0);
+      setMfaDisableOpen(false);
+      setMfaDisablePwd("");
+      setMfaDisableCode("");
+      setMfaRecovery(null);
+      setMfaFeedback({ ok: true, text: "MFA desativado nesta conta." });
+    } catch (e) {
+      setMfaFeedback({ ok: false, text: e instanceof Error ? e.message : "Não foi possível desativar o MFA." });
+    } finally {
+      setMfaBusy(false);
+    }
+  };
+
+  const copiarCodigos = async () => {
+    if (!mfaRecovery?.length) return;
+    try {
+      await navigator.clipboard.writeText(mfaRecovery.join("\n"));
+      setMfaFeedback({ ok: true, text: "Códigos de recuperação copiados." });
+    } catch {
+      setMfaFeedback({ ok: false, text: "Copie os códigos manualmente." });
+    }
+  };
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -337,10 +424,159 @@ export const MeuPerfil: React.FC<{ theme: "light" | "dark"; onToggleTheme: () =>
               <header>
                 <ClinicIcon name="shieldCheck" tone="menta" />
                 <div>
-                  <h2>Segurança</h2>
-                  <p>Esqueceu o Pulso aberto em outro computador?</p>
+                  <h2>Segurança e MFA</h2>
+                  <p>Verificação em duas etapas (TOTP) e sessões ativas.</p>
                 </div>
               </header>
+
+              <div className="mp2-mfa-box">
+                <div className="mp2-mfa-row">
+                  <span className={`mp2-tag ${mfaEnabled ? "t-menta" : "t-ambar"}`}>
+                    {mfaEnabled ? "MFA ativo" : "MFA desativado"}
+                  </span>
+                  {mfaEnabled && (
+                    <small>{mfaRemaining} código(s) de recuperação restante(s)</small>
+                  )}
+                </div>
+
+                {mfaFeedback && (
+                  <p className={mfaFeedback.ok ? "mp2-ok" : "mp2-err"} role="status">
+                    {mfaFeedback.text}
+                  </p>
+                )}
+
+                {!mfaSetup && !mfaDisableOpen && (
+                  <div className="mp2-mfa-btns">
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={mfaBusy}
+                      onClick={() => void iniciarMfa()}
+                    >
+                      <KeyRound size={14} /> {mfaEnabled ? "Reconfigurar autenticador" : "Ativar MFA (Autenticador)"}
+                    </button>
+                    {mfaEnabled && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        disabled={mfaBusy}
+                        onClick={() => {
+                          setMfaDisableOpen(true);
+                          setMfaFeedback(null);
+                        }}
+                      >
+                        <ShieldOff size={14} /> Desativar MFA
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {mfaSetup && (
+                  <div className="mp2-mfa-setup">
+                    <p className="mp2-mfa-hint">
+                      1. Escaneie o QR Code no Google Authenticator, Authy ou 1Password:
+                    </p>
+                    <img className="mp2-mfa-qr" src={mfaSetup.qrDataUrl} alt="QR Code MFA" />
+                    <code className="mp2-mfa-secret" title="Chave manual Base32">
+                      {mfaSetup.secret}
+                    </code>
+                    <p className="mp2-mfa-hint">
+                      2. Digite o código de 6 dígitos gerado pelo aplicativo:
+                    </p>
+                    <div className="mp2-mfa-confirm">
+                      <input
+                        className="input"
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={8}
+                        placeholder="000000"
+                        value={mfaCode}
+                        onChange={(e) => setMfaCode(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        disabled={mfaBusy}
+                        onClick={() => void confirmarMfa()}
+                      >
+                        {mfaBusy ? "Validando…" : "Confirmar"}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        disabled={mfaBusy}
+                        onClick={() => setMfaSetup(null)}
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {mfaDisableOpen && (
+                  <div className="mp2-mfa-setup">
+                    <label className="mp2-field">
+                      <span>Senha atual</span>
+                      <input
+                        className="input"
+                        type="password"
+                        value={mfaDisablePwd}
+                        onChange={(e) => setMfaDisablePwd(e.target.value)}
+                        placeholder="Digite sua senha"
+                      />
+                    </label>
+                    <label className="mp2-field">
+                      <span>Código MFA (ou recuperação)</span>
+                      <input
+                        className="input"
+                        type="text"
+                        value={mfaDisableCode}
+                        onChange={(e) => setMfaDisableCode(e.target.value)}
+                        placeholder="000000 ou XXXX-XXXX"
+                      />
+                    </label>
+                    <div className="mp2-mfa-btns">
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        disabled={mfaBusy}
+                        onClick={() => void desativarMfa()}
+                      >
+                        {mfaBusy ? "Desativando…" : "Confirmar desativação"}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        disabled={mfaBusy}
+                        onClick={() => {
+                          setMfaDisableOpen(false);
+                          setMfaDisablePwd("");
+                          setMfaDisableCode("");
+                        }}
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {mfaRecovery && mfaRecovery.length > 0 && (
+                  <div className="mp2-mfa-recovery">
+                    <p className="mp2-mfa-hint">
+                      Códigos de recuperação (uso único — aparecem só uma vez):
+                    </p>
+                    <div className="mp2-mfa-codes">
+                      {mfaRecovery.map((c) => (
+                        <code key={c}>{c}</code>
+                      ))}
+                    </div>
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => void copiarCodigos()}>
+                      <Copy size={14} /> Copiar códigos
+                    </button>
+                  </div>
+                )}
+              </div>
+
               <button type="button" className="btn btn-secondary btn-sm mp2-out" onClick={() => void sairDeTudo()}>
                 <LogOut size={14} /> Sair de todos os aparelhos
               </button>

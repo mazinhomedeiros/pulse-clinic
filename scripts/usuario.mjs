@@ -8,22 +8,25 @@
  * Senhas com menos de 10 caracteres so sao aceitas fora de producao (conta de teste local).
  */
 import { backfillClinicMembers, getDb, hashPassword, makeId, openDatabase } from "../server/db.mjs";
+import { ensureMfaSchema } from "../server/auth.mjs";
 
 function arg(name) {
   const i = process.argv.indexOf(`--${name}`);
   return i > -1 ? process.argv[i + 1] : undefined;
 }
+const hasFlag = (name) => process.argv.includes(`--${name}`);
 
 const email = String(arg("email") || "").trim().toLowerCase();
 const password = String(arg("senha") || "");
 const name = String(arg("nome") || email);
 const onlyClinic = arg("clinica");
+const resetMfa = hasFlag("reset-mfa");
 
-if (!email || !password) {
-  console.error("Uso: node scripts/usuario.mjs --email <login> --senha <senha> [--nome <nome>] [--clinica <id>]");
+if (!email || (!password && !resetMfa)) {
+  console.error("Uso: node scripts/usuario.mjs --email <login> --senha <senha> [--nome <nome>] [--clinica <id>] [--reset-mfa]");
   process.exit(1);
 }
-if (password.length < 10) {
+if (password && password.length < 10) {
   if (process.env.NODE_ENV === "production") {
     console.error("Recusado: em producao a senha precisa ter pelo menos 10 caracteres.");
     process.exit(1);
@@ -33,6 +36,21 @@ if (password.length < 10) {
 
 const db = process.env.PULSO_DB_PATH ? openDatabase(process.env.PULSO_DB_PATH) : getDb();
 backfillClinicMembers(db);
+ensureMfaSchema(db);
+
+if (resetMfa && !password) {
+  const existing = db.prepare("SELECT id FROM users WHERE lower(email) = ?").get(email);
+  if (!existing) {
+    console.error(`Usuario nao encontrado: ${email}`);
+    process.exit(1);
+  }
+  db.prepare(
+    "UPDATE users SET mfa_enabled = 0, mfa_secret_enc = '', mfa_pending_secret_enc = '', mfa_recovery_hashes = '[]', mfa_last_step = 0 WHERE id = ?",
+  ).run(existing.id);
+  db.prepare("DELETE FROM mfa_challenges WHERE user_id = ?").run(existing.id);
+  console.log(`MFA resetado para: ${email}`);
+  process.exit(0);
+}
 
 const clinics = onlyClinic
   ? db.prepare("SELECT id FROM clinics WHERE id = ? OR slug = ?").all(onlyClinic, onlyClinic)
@@ -51,6 +69,12 @@ if (existing) {
     name,
     userId,
   );
+  if (resetMfa) {
+    db.prepare(
+      "UPDATE users SET mfa_enabled = 0, mfa_secret_enc = '', mfa_pending_secret_enc = '', mfa_recovery_hashes = '[]', mfa_last_step = 0 WHERE id = ?",
+    ).run(userId);
+    db.prepare("DELETE FROM mfa_challenges WHERE user_id = ?").run(userId);
+  }
   db.prepare("DELETE FROM sessions WHERE user_id = ?").run(userId);
 } else {
   userId = makeId("usr");

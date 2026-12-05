@@ -106,6 +106,7 @@ export interface AuthUser {
   role: string;
   defaultClinicId: string | null;
   avatarUrl?: string;
+  mfaEnabled?: boolean;
 }
 
 /** Telas que o papel "atendente" (multiatendimento) pode abrir. O servidor tambem barra o resto. */
@@ -155,6 +156,29 @@ export interface AuthMeResponse {
   needsSetup: boolean;
   setupTokenRequired?: boolean;
   demoAvailable: boolean;
+  mfaRequired?: boolean;
+  mfaToken?: string;
+  usedRecoveryCode?: boolean;
+  recoveryCodesRemaining?: number;
+}
+
+export interface MfaStatusResponse {
+  enabled: boolean;
+  recoveryCodesRemaining: number;
+}
+
+export interface MfaSetupResponse {
+  secret: string;
+  otpauthUri: string;
+  qrDataUrl: string;
+  alreadyEnabled: boolean;
+}
+
+export interface MfaEnableResponse {
+  ok: boolean;
+  enabled: boolean;
+  recoveryCodes: string[];
+  recoveryCodesRemaining: number;
 }
 
 export interface ProfessionalItem {
@@ -1651,6 +1675,34 @@ export const api = {
       }),
     login: (data: { email: string; password: string }) =>
       request<AuthMeResponse>("/api/auth/login", {
+        method: "POST",
+        body: data,
+        includeClinic: false,
+      }),
+    verifyMfa: (data: { mfaToken: string; code: string }) =>
+      request<AuthMeResponse>("/api/auth/mfa/verify", {
+        method: "POST",
+        body: data,
+        includeClinic: false,
+      }),
+    mfaStatus: () =>
+      request<MfaStatusResponse>("/api/auth/mfa/status", {
+        includeClinic: false,
+      }),
+    mfaSetup: () =>
+      request<MfaSetupResponse>("/api/auth/mfa/setup", {
+        method: "POST",
+        body: {},
+        includeClinic: false,
+      }),
+    mfaEnable: (data: { code: string }) =>
+      request<MfaEnableResponse>("/api/auth/mfa/enable", {
+        method: "POST",
+        body: data,
+        includeClinic: false,
+      }),
+    mfaDisable: (data: { password: string; code: string }) =>
+      request<{ ok: boolean; enabled: boolean }>("/api/auth/mfa/disable", {
         method: "POST",
         body: data,
         includeClinic: false,

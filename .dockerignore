@@ -1,7 +1,8 @@
 node_modules
 dist
 .git
-data/*.sqlite
-data/*.sqlite-*
+data
+.env
+.env.*
 docs
 *.log

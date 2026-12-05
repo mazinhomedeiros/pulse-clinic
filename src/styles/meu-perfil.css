@@ -116,3 +116,18 @@
 .mp2-fim > .mp2-card { display: grid; align-content: start; justify-items: center; }
 @media (max-width: 900px) { .mp2-fim { grid-template-columns: 1fr; } }
 .mp2-fim .mp2-out { justify-self: center; }
+
+.mp2-mfa-box { width: 100%; display: grid; gap: 12px; justify-items: center; padding: 14px; border-radius: 20px; background: var(--rebaixo); }
+.mp2-mfa-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
+.mp2-mfa-row small { font-size: 12px; color: var(--tinta-3); }
+.mp2-mfa-btns { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.mp2-mfa-setup { width: 100%; display: grid; gap: 10px; justify-items: center; text-align: center; }
+.mp2-mfa-setup .mp2-field { width: 100%; text-align: left; }
+.mp2-mfa-hint { margin: 0; font-size: 12.5px; color: var(--tinta-2); }
+.mp2-mfa-qr { width: 180px; height: 180px; border-radius: 14px; background: #fff; padding: 8px; }
+.mp2-mfa-secret { font-family: var(--fonte-mono, monospace); font-size: 12px; letter-spacing: 0.08em; padding: 6px 10px; border-radius: 10px; background: var(--superficie); color: var(--tinta-1); word-break: break-all; }
+.mp2-mfa-confirm { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; width: 100%; }
+.mp2-mfa-confirm .input { max-width: 140px; text-align: center; font-family: var(--fonte-mono, monospace); letter-spacing: 0.14em; }
+.mp2-mfa-recovery { width: 100%; display: grid; gap: 10px; justify-items: center; padding-top: 8px; border-top: 1px solid color-mix(in srgb, var(--tinta-3) 20%, transparent); }
+.mp2-mfa-codes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; width: 100%; max-width: 280px; }
+.mp2-mfa-codes code { font-family: var(--fonte-mono, monospace); font-size: 12.5px; padding: 6px 8px; border-radius: 8px; background: var(--superficie); text-align: center; color: var(--tinta-1); }
