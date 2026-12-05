@@ -670,7 +670,9 @@ export const BookingDrawer: React.FC<BookingDrawerProps> = ({
                             {srv.durationMin} min
                           </span>
                         </div>
-                        <span className="cl-bk-price">{formatCurrency(srv.priceCents)}</span>
+                        <span className="cl-bk-price">
+                          {srv.priceCents > 0 ? formatCurrency(srv.priceCents) : "Sob avaliação"}
+                        </span>
                       </div>
 
                       <strong className="cl-bk-card-title">{srv.name}</strong>
@@ -709,8 +711,11 @@ export const BookingDrawer: React.FC<BookingDrawerProps> = ({
                   <div>
                     <span>Procedimento selecionado</span>
                     <strong>
-                      {selectedService.name} · {formatCurrency(selectedService.priceCents)} (
-                      {selectedService.durationMin} min)
+                      {selectedService.name} ·{" "}
+                      {selectedService.priceCents > 0
+                        ? formatCurrency(selectedService.priceCents)
+                        : "Sob avaliação"}{" "}
+                      ({selectedService.durationMin} min)
                     </strong>
                   </div>
                   <button
@@ -1006,7 +1011,9 @@ export const BookingDrawer: React.FC<BookingDrawerProps> = ({
                 <div className="cl-bk-summary-row">
                   <span>Valor da consulta ({selectedService?.durationMin} min)</span>
                   <strong className="is-mono">
-                    {formatCurrency(selectedService?.priceCents)}
+                    {selectedService && selectedService.priceCents > 0
+                      ? formatCurrency(selectedService.priceCents)
+                      : "Sob avaliação"}
                   </strong>
                 </div>
                 <div className="cl-bk-summary-row is-highlight">

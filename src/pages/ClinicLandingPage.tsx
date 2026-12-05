@@ -28,9 +28,10 @@ import {
 import { navigate } from "../lib/router";
 import { BookingDrawer } from "../components/BookingDrawer";
 
-export type ClinicalPalette = "azul" | "verde" | "grafite";
+export type ClinicalPalette = "azul" | "verde" | "grafite" | "marfim";
 
 const PALETTE_OPTIONS: Array<{ id: ClinicalPalette; label: string }> = [
+  { id: "marfim", label: "Marfim Editorial" },
   { id: "azul", label: "Azul Clínico" },
   { id: "verde", label: "Verde Botânico" },
   { id: "grafite", label: "Grafite Editorial" },
@@ -51,7 +52,8 @@ const WEEKDAY_LABELS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 
 function normalizePalette(raw?: string | null): ClinicalPalette {
   const val = String(raw || "").trim().toLowerCase();
-  if (val === "verde" || val === "botanico") return "verde";
+  if (val === "marfim" || val === "areia") return "marfim";
+  if (val === "verde" || val === "botanico" || val === "esmeralda") return "verde";
   if (val === "grafite" || val === "editorial") return "grafite";
   return "azul";
 }
@@ -61,7 +63,7 @@ function readUrlPaletteOverride(): ClinicalPalette | null {
   const param = new URLSearchParams(window.location.search).get("paleta");
   if (!param) return null;
   const val = param.trim().toLowerCase();
-  if (val === "azul" || val === "verde" || val === "grafite") return val;
+  if (val === "marfim" || val === "azul" || val === "verde" || val === "grafite") return val;
   return null;
 }
 
@@ -275,7 +277,9 @@ export const ClinicLandingPage: React.FC<ClinicLandingPageProps> = ({
   const heroPhoto = clinic.heroImage || clinic.heroPhotoUrl || "/clinica/medico-1.webp";
   const aboutPhoto =
     clinic.aboutPhotoUrl ||
-    (heroPhoto.includes("medico-1") ? "/clinica/medico-2.webp" : "/clinica/medico-1.webp");
+    professionals[0]?.avatarUrl ||
+    professionals[0]?.photoUrl ||
+    (heroPhoto.includes("medico-1") ? "/clinica/medico-2.webp" : heroPhoto);
 
   const nextSlotLabel = formatSlotFriendly(nextAvailableSlot);
 
@@ -408,7 +412,7 @@ export const ClinicLandingPage: React.FC<ClinicLandingPageProps> = ({
               </button>
 
               <a className="cl-sec" href="#areas">
-                <span>Ver valores e especialidades</span>
+                <span>{services.some((s) => s.priceCents > 0) ? "Ver valores e especialidades" : "Ver especialidades"}</span>
               </a>
             </div>
           </div>
@@ -484,13 +488,18 @@ export const ClinicLandingPage: React.FC<ClinicLandingPageProps> = ({
         <section className="cl-areas" id="areas" aria-labelledby="cl-areas-heading">
           <div className="cl-areas-dentro">
             <div className="cl-areas-titulo">
-              <span className="cl-chip claro">Especialidades e valores</span>
+              <span className="cl-chip claro">
+                {services.some((s) => s.priceCents > 0) ? "Especialidades e valores" : "Especialidades"}
+              </span>
               <h2 className="cl-h2" id="cl-areas-heading">
-                Preço, duração e sinal claros antes de marcar
+                {services.some((s) => s.priceCents > 0)
+                  ? "Preço, duração e sinal claros antes de marcar"
+                  : "Abordagem integrada funcional e estética"}
               </h2>
               <p className="cl-apoio">
-                Nada de ficar esperando horas no WhatsApp só para descobrir quanto custa a consulta.
-                Escolha o atendimento abaixo e trave seu horário em menos de 1 minuto.
+                {services.some((s) => s.priceCents > 0)
+                  ? "Nada de ficar esperando horas no WhatsApp só para descobrir quanto custa a consulta. Escolha o atendimento abaixo e trave seu horário em menos de 1 minuto."
+                  : "Conheça cada área de atuação, veja a duração prevista e escolha o melhor horário disponível diretamente na agenda."}
               </p>
 
               <div className="cl-areas-nota">
@@ -543,10 +552,10 @@ export const ClinicLandingPage: React.FC<ClinicLandingPageProps> = ({
                       <div className="cl-card-precos">
                         <div className="cl-card-preco-item">
                           <span>Consulta</span>
-                          <strong>{formatCurrency(service.priceCents)}</strong>
+                          <strong>{service.priceCents > 0 ? formatCurrency(service.priceCents) : "Sob avaliação"}</strong>
                         </div>
                         <div className="cl-card-preco-item">
-                          <span>Sinal Pix (abatido)</span>
+                          <span>{clinic.depositRequired ? "Sinal Pix (abatido)" : "Reserva"}</span>
                           <strong>
                             {service.depositCents > 0
                               ? formatCurrency(service.depositCents)
@@ -609,8 +618,17 @@ export const ClinicLandingPage: React.FC<ClinicLandingPageProps> = ({
                     <Check size={16} strokeWidth={2.5} />
                   </span>
                   <span>
-                    <strong>Pontualidade protegida:</strong> a reserva com sinal elimina faltas e
-                    evita que você espere 1 hora na recepção.
+                    {clinic.depositRequired ? (
+                      <>
+                        <strong>Pontualidade protegida:</strong> a reserva com sinal elimina faltas e
+                        evita que você espere 1 hora na recepção.
+                      </>
+                    ) : (
+                      <>
+                        <strong>Atendimento individualizado:</strong> consultas com hora marcada,
+                        escuta dedicada e planejamento clínico personalizado.
+                      </>
+                    )}
                   </span>
                 </li>
                 <li>
@@ -734,13 +752,19 @@ export const ClinicLandingPage: React.FC<ClinicLandingPageProps> = ({
                 <div className="cl-etapa-visual" aria-hidden="true">
                   <div className="cl-mock">
                     <div className="cl-mock-top">
-                      <QrCode size={17} /> Sinal no Pix
+                      <QrCode size={17} /> {clinic.depositRequired ? "Sinal no Pix" : "Confirmação"}
                     </div>
                     <div className="cl-mock-pix">
                       <span className="cl-mock-qr" />
                       <div>
-                        <strong>{services[0]?.depositCents ? formatCurrency(services[0].depositCents) : "Sinal"}</strong>
-                        <small>abatido na consulta</small>
+                        <strong>
+                          {clinic.depositRequired
+                            ? services[0]?.depositCents
+                              ? formatCurrency(services[0].depositCents)
+                              : "Sinal"
+                            : "Direto"}
+                        </strong>
+                        <small>{clinic.depositRequired ? "abatido na consulta" : "sem burocracia"}</small>
                       </div>
                     </div>
                     <span className="cl-mock-ok">
@@ -750,10 +774,11 @@ export const ClinicLandingPage: React.FC<ClinicLandingPageProps> = ({
                 </div>
                 <div className="cl-etapa-body">
                   <span className="cl-etapa-num">02</span>
-                  <h3>Confirme com sinal Pix abatido</h3>
+                  <h3>{clinic.depositRequired ? "Confirme com sinal Pix abatido" : "Receba a confirmação imediata"}</h3>
                   <p>
-                    O QR Code Pix trava sua vaga imediatamente. O valor pago é descontado
-                    integralmente da sua consulta no dia do atendimento.
+                    {clinic.depositRequired
+                      ? "O QR Code Pix trava sua vaga imediatamente. O valor pago é descontado integralmente da sua consulta no dia do atendimento."
+                      : "Seu horário fica garantido na agenda imediatamente e você recebe o link para confirmar, adicionar ao calendário ou reagendar em 1 clique."}
                   </p>
                 </div>
               </article>
@@ -905,7 +930,7 @@ export const ClinicLandingPage: React.FC<ClinicLandingPageProps> = ({
         <section className="cl-final" id="contato" aria-labelledby="cl-final-heading">
           <div className="cl-final-fundo" aria-hidden="true">
             <img
-              src="/clinica/06.webp"
+              src={galleryPhotos[0]?.url || heroPhoto}
               alt=""
               width={1400}
               height={900}
@@ -917,11 +942,12 @@ export const ClinicLandingPage: React.FC<ClinicLandingPageProps> = ({
           <div className="cl-final-dentro">
             <span className="cl-chip claro">Agenda aberta 24h</span>
             <h2 id="cl-final-heading">
-              Reserve seu horário agora, sem esperar resposta no WhatsApp
+              Agende sua avaliação com praticidade e confirmação imediata
             </h2>
             <p className="cl-apoio">
-              Escolha o melhor dia, garanta sua vaga com sinal Pix abatido na consulta e receba
-              confirmação imediata.
+              {clinic.depositRequired
+                ? "Escolha o melhor dia, garanta sua vaga com sinal Pix abatido na consulta e receba confirmação imediata."
+                : "Escolha o melhor dia diretamente na agenda online ou fale com nossa equipe de atendimento pelo WhatsApp."}
             </p>
 
             <div className="cl-final-acoes">

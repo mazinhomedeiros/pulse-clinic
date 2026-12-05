@@ -270,3 +270,27 @@
   --cl-brilho: #c9d2e3;
   --cl-borda: rgba(17, 19, 24, 0.11);
 }
+
+/* Paleta Curada 4: Marfim Editorial (Identidade Dra. Fernanda Mota) */
+.cl[data-palette="marfim"] {
+  --cl-cor: #846f5e;
+  --cl-escura: #3b3129;
+  --cl-suave: #f2ebe4;
+  --cl-branco: #faf8f5;
+  --cl-tinta: #453f3a;
+  --cl-tinta-2: rgba(69, 63, 58, 0.76);
+  --cl-tinta-3: rgba(69, 63, 58, 0.58);
+  --cl-brilho: #c9b282;
+  --cl-borda: rgba(132, 111, 94, 0.18);
+  --cl-nav-bg: rgba(250, 248, 245, 0.9);
+  --cl-barra-bg: rgba(250, 248, 245, 0.96);
+  --cl-flutua-bg: #ffffff;
+}
+
+.cl[data-palette="marfim"] h1,
+.cl[data-palette="marfim"] h2,
+.cl[data-palette="marfim"] h3 {
+  font-family: Georgia, "Iowan Old Style", "Palatino Linotype", "Book Antiqua", serif;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+}

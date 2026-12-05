@@ -36,6 +36,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_CLINICA_DIR = path.resolve(__dirname, "..", "public", "clinica");
 
 export const PALETTE_PRESETS = [
+  { key: "marfim", label: "Marfim Editorial", primaryColor: "#846f5e" },
   { key: "azul", label: "Azul Clínico", primaryColor: "#1a5cff" },
   { key: "esmeralda", label: "Esmeralda Saúde", primaryColor: "#0f766e" },
   { key: "terracota", label: "Terracota Acolhedor", primaryColor: "#b45309" },

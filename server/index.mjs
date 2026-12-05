@@ -17,6 +17,7 @@ import { createWhatsAppService } from "./whatsapp.mjs";
 import { createAiService } from "./ai.mjs";
 import { createAtendimentoService } from "./atendimento.mjs";
 import { seedDatabase } from "./seed.mjs";
+import { ensureFernandaClinicPreset } from "./clinic-fernanda.mjs";
 import { createPrimeiroAcessoRouter, ensurePrimeiroAcessoSchema } from "./primeiro-acesso.mjs";
 import {
   buildAllowedOrigins,
@@ -54,6 +55,7 @@ export function createApp({
   backfillClinicMembers(db);
   ensurePrimeiroAcessoSchema(db);
   ensureMidiaSchema(db);
+  ensureFernandaClinicPreset(db);
   hardenInstallation(db, { log: silent ? {} : console });
   const wa = createWhatsAppService(db, { ...(whatsappDir ? { dataDir: whatsappDir } : {}), log: silent ? {} : console });
   const ai = createAiService(db, wa, { log: silent ? {} : console });
@@ -171,7 +173,7 @@ export function createApp({
         if (!m) return res.sendFile(indexHtml);
         const clinic = m[1]
           ? db.prepare("SELECT name, city, state, tagline, specialty, logo_url FROM clinics WHERE slug = ?").get(decodeURIComponent(m[1]))
-          : db.prepare("SELECT name, city, state, tagline, specialty, logo_url FROM clinics ORDER BY is_demo DESC, created_at ASC LIMIT 1").get();
+          : db.prepare("SELECT name, city, state, tagline, specialty, logo_url FROM clinics ORDER BY is_demo ASC, created_at ASC LIMIT 1").get();
         if (!clinic) return res.sendFile(indexHtml);
         const lugar = [clinic.city, clinic.state].filter(Boolean).join("/");
         const titulo = esc(lugar ? `${clinic.name} · ${lugar}` : clinic.name);
@@ -179,7 +181,7 @@ export function createApp({
         const html = lerHtml()
           .replace(/<title>[^<]*<\/title>/, `<title>${titulo}</title>\n    <meta property="og:title" content="${titulo}" />\n    <meta property="og:description" content="${desc}" />`)
           .replace(/<meta name="description" content="[^"]*" \/>/, `<meta name="description" content="${desc}" />`)
-          .replace(/<link rel="icon"[^>]*\/>/, (tag) => (/^\/midia\/[\w-]+\/img_[\w-]+\.(png|jpg|webp)$/.test(clinic.logo_url || "") ? `<link rel="icon" href="${esc(clinic.logo_url)}" />` : tag));
+          .replace(/<link rel="icon"[^>]*\/>/, (tag) => (/^(\/midia\/[\w-]+\/img_[\w-]+|\/clinica\/[\w/-]+)\.(png|jpg|jpeg|webp)$/.test(clinic.logo_url || "") ? `<link rel="icon" href="${esc(clinic.logo_url)}" />` : tag));
         res.set("Cache-Control", "no-cache");
         return res.type("html").send(html);
       });

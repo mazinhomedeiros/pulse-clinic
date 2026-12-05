@@ -37,6 +37,7 @@ interface StudioPayload {
 }
 
 const PALETTES = [
+  { key: "marfim", label: "Marfim Editorial", swatch: "#846f5e" },
   { key: "azul", label: "Azul Clínico", swatch: "var(--acao)" },
   { key: "esmeralda", label: "Esmeralda Saúde", swatch: "var(--ok)" },
   { key: "grafite", label: "Grafite Editorial", swatch: "var(--tinta)" },
