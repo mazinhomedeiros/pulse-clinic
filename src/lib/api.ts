@@ -1898,8 +1898,9 @@ export const api = {
         body,
         includeClinic: false,
       }),
-    getTv: (slug: string) =>
+    getTv: (slug: string, key: string) =>
       request<Record<string, unknown>>(`/api/public/tv/${encodeURIComponent(slug)}`, {
+        query: { k: key },
         includeClinic: false,
       }),
     icsUrl: (token: string) => `/api/public/appointment/${encodeURIComponent(token)}/ics`,
@@ -1938,6 +1939,8 @@ export const api = {
     pix: (id: string, amountCents: number) =>
       request<{ transactionId: string; pix: { payload: string; qrDataUrl: string; amountCents: number } }>(`/api/admin/fila/${encodeURIComponent(id)}/pix`, { method: "POST", body: { amountCents } }),
     caixaHoje: () => request<CaixaHoje>("/api/admin/caixa/hoje"),
+    /** Código da TV da clínica (só recepção e gestão): a TV pública só abre com ele no link. */
+    tvChave: (slug: string) => request<{ slug: string; key: string; path: string }>("/api/admin/tv/chave", { query: { slug } }),
     tarefas: () => request<{ tasks: TarefaRecepcao[] }>("/api/admin/tarefas"),
     concluirTarefa: (id: string) => request<{ ok: boolean }>(`/api/admin/tarefas/${encodeURIComponent(id)}/concluir`, { method: "POST", body: {} }),
     exames: (query?: { patientId?: string; status?: string; open?: "1" }) => request<{ exams: Exame[] }>("/api/admin/exames", { query }),
@@ -2050,10 +2053,14 @@ export const api = {
         method: "PATCH",
         body,
       }),
+    /** Remove a pedido do paciente: arquiva se tem prontuário (guardado 20 anos), apaga se nunca foi atendido. */
     deletePatient: (id: string) =>
-      request<{ ok: boolean }>(`/api/admin/patients/${encodeURIComponent(id)}`, {
+      request<{ ok: boolean; archived: boolean; message: string }>(`/api/admin/patients/${encodeURIComponent(id)}`, {
         method: "DELETE",
       }),
+    /** Tudo o que a clínica guarda do paciente (LGPD art. 18), para entregar a ele. */
+    exportPatient: (id: string) =>
+      request<Record<string, unknown>>(`/api/admin/patients/${encodeURIComponent(id)}/export`),
     movePatientStage: (id: string, stage: string, reason?: string) =>
       request<Record<string, unknown>>(`/api/admin/patients/${encodeURIComponent(id)}/stage`, {
         method: "POST",

@@ -215,3 +215,61 @@ export function createCsrfGuard(extraOrigins) {
     });
   };
 }
+
+// ---------------------------------------------------------------------------
+// Endereço público dos links (confirmação, triagem, proposta, Pix, .ics).
+// Nunca vem do pedido de quem não está logado: um Host/X-Forwarded-Host forjado no agendamento
+// faria o link do paciente apontar para outro site. Ordem: PULSO_PUBLIC_URL; o endereço por onde
+// a equipe entrou no painel (gravado no login); 127.0.0.1 na porta do servidor.
+let origemTabelaPronta = false;
+function origemTabela(db) {
+  if (origemTabelaPronta) return;
+  db.exec("CREATE TABLE IF NOT EXISTS pulso_config (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)");
+  origemTabelaPronta = true;
+}
+
+function normalizarOrigem(valor) {
+  try {
+    const u = new URL(String(valor || "").trim());
+    if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+    return u.origin;
+  } catch {
+    return null;
+  }
+}
+
+/** Origem do pedido de quem está logado (req.protocol respeita o "trust proxy"; X-Forwarded-Host cru não). */
+export function origemDoPainel(req) {
+  const env = normalizarOrigem(process.env.PULSO_PUBLIC_URL);
+  if (env) return env;
+  const host = String(req.get?.("host") || "").trim();
+  return /^[a-z0-9.-]+(:\d{1,5})?$/i.test(host) ? `${req.protocol}://${host}` : `http://127.0.0.1:${process.env.PORT || 4320}`;
+}
+
+/** Chamado quando alguém da equipe entra: guarda o endereço por onde a clínica usa o Pulso. */
+export function lembrarOrigem(db, req) {
+  if (normalizarOrigem(process.env.PULSO_PUBLIC_URL)) return;
+  const origem = normalizarOrigem(origemDoPainel(req));
+  if (!origem) return;
+  try {
+    origemTabela(db);
+    db.prepare("INSERT INTO pulso_config (key, value, updated_at) VALUES ('origem_publica', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at").run(origem, new Date().toISOString());
+  } catch {
+    // sem a origem gravada, cai no padrão
+  }
+}
+
+/** Endereço para links que saem de rotas públicas (sem login). */
+export function origemPublica(db) {
+  const env = normalizarOrigem(process.env.PULSO_PUBLIC_URL);
+  if (env) return env;
+  try {
+    origemTabela(db);
+    const row = db.prepare("SELECT value FROM pulso_config WHERE key = 'origem_publica'").get();
+    const salva = normalizarOrigem(row?.value);
+    if (salva) return salva;
+  } catch {
+    // ignora
+  }
+  return `http://127.0.0.1:${process.env.PORT || 4320}`;
+}

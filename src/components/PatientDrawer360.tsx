@@ -5,6 +5,7 @@ import {
   Calendar,
   Check,
   Copy,
+  Download,
   FileText,
   FlaskConical,
   LayoutDashboard,
@@ -356,6 +357,39 @@ export const PatientDrawer360: React.FC<{
     Boolean(patient?.allergies) &&
     !/^(nenhuma|nao|não|sem alergia|nada|n\/a)/i.test((patient?.allergies || "").trim());
 
+  // LGPD: o paciente pode pedir os dados dele e pedir para sair do cadastro.
+  const baixarDados = async () => {
+    if (!patient) return;
+    try {
+      const dados = await api.admin.exportPatient(patient.id);
+      const url = URL.createObjectURL(new Blob([JSON.stringify(dados, null, 2)], { type: "application/json" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `dados-${patient.name.normalize("NFD").replace(/[^a-zA-Z0-9]+/g, "-").toLowerCase()}.json`;
+      a.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+      setFeedback({ kind: "ok", msg: "Arquivo baixado. Entregue ao paciente por um canal seguro." });
+    } catch (err) {
+      setFeedback({ kind: "err", msg: err instanceof Error ? err.message : "Não deu para gerar o arquivo." });
+    }
+  };
+
+  const removerPaciente = async () => {
+    if (!patient) return;
+    const ok = window.confirm(
+      `Remover ${patient.name} do cadastro?\n\nSe já foi atendido, a ficha é arquivada: some das listas e do CRM, e o prontuário fica guardado por 20 anos (lei). Se nunca foi atendido, os dados são apagados.`,
+    );
+    if (!ok) return;
+    try {
+      const r = await api.admin.deletePatient(patient.id);
+      window.alert(r.message);
+      onChanged();
+      onClose();
+    } catch (err) {
+      setFeedback({ kind: "err", msg: err instanceof Error ? err.message : "Não deu para remover." });
+    }
+  };
+
   const handleStageChange = async (newStage: string) => {
     if (!patient) return;
     try {
@@ -567,6 +601,19 @@ export const PatientDrawer360: React.FC<{
                       ))}
                     </select>
                   </div>
+
+                  {isGestao && (
+                    <>
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={baixarDados} title="Cópia de tudo o que a clínica guarda deste paciente (LGPD)">
+                        <Download size={14} />
+                        Baixar dados
+                      </button>
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={removerPaciente} title="O paciente pediu para sair do cadastro">
+                        <Trash2 size={14} />
+                        Remover
+                      </button>
+                    </>
+                  )}
 
                   {patient.whatsappUrl && (
                     <a

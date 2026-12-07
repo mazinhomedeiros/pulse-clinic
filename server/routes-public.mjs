@@ -1,3 +1,6 @@
+import crypto from "node:crypto";
+import { origemPublica } from "./security.mjs";
+import { tvChaveDe } from "./fila.mjs";
 import express from "express";
 import {
   makeId,
@@ -388,13 +391,6 @@ export function computeAvailableSlots(
   };
 }
 
-function getBaseUrl(req) {
-  const proto = String(req.headers["x-forwarded-proto"] || req.protocol || "http")
-    .split(",")[0]
-    .trim();
-  const host = req.headers["x-forwarded-host"] || req.headers.host || "127.0.0.1:4320";
-  return `${proto}://${host}`;
-}
 
 async function buildPixDetailsForClinic(clinic, amountCents, txid, description) {
   if (!amountCents || amountCents <= 0 || !clinic.pix_key) {
@@ -675,13 +671,18 @@ export function createPublicRouter(db) {
               note: `Agendou ${service.name} pelo site`,
             });
           }
+          // Quem agenda pelo site não está logado: só completa o que a ficha ainda não tem.
+          // Nome, e-mail, CPF e nascimento de quem já é paciente nunca são trocados daqui.
+          if (patientName && patientName.toLowerCase() !== String(matchedPatient.name || "").trim().toLowerCase()) {
+            history.push({ stage: nextStage, at: nowIso, note: `Agendou pelo site com o nome "${patientName.slice(0, 80)}"` });
+          }
           db.prepare(`
             UPDATE patients
-            SET name = ?,
-                phone = ?,
-                email = CASE WHEN ? != '' THEN ? ELSE email END,
-                cpf = CASE WHEN ? != '' THEN ? ELSE cpf END,
-                birth_date = CASE WHEN ? != '' THEN ? ELSE birth_date END,
+            SET name = CASE WHEN TRIM(COALESCE(name, '')) = '' THEN ? ELSE name END,
+                phone = CASE WHEN TRIM(COALESCE(phone, '')) = '' THEN ? ELSE phone END,
+                email = CASE WHEN ? != '' AND TRIM(COALESCE(email, '')) = '' THEN ? ELSE email END,
+                cpf = CASE WHEN ? != '' AND TRIM(COALESCE(cpf, '')) = '' THEN ? ELSE cpf END,
+                birth_date = CASE WHEN ? != '' AND TRIM(COALESCE(birth_date, '')) = '' THEN ? ELSE birth_date END,
                 chief_complaint = CASE WHEN ? != '' THEN ? ELSE chief_complaint END,
                 stage = ?,
                 estimated_value_cents = MAX(estimated_value_cents, ?),
@@ -801,7 +802,7 @@ export function createPublicRouter(db) {
         throw txErr;
       }
 
-      const baseUrl = getBaseUrl(req);
+      const baseUrl = origemPublica(db);
       const confirmUrl = `/confirmar/${confirmToken}`;
       const triageUrl = `/triagem/${triageToken}`;
       const icsUrl = `/api/public/appointment/${confirmToken}/ics`;
@@ -1119,6 +1120,16 @@ export function createPublicRouter(db) {
   });
 
   // Pre-triagem digital do paciente (GET)
+  /** Alergia e remédio só somam: o que já estava na ficha nunca some por um formulário do site. */
+  const somarTexto = (atual, novo) => {
+    const a = String(atual || "").trim();
+    const n = String(novo || "").trim();
+    if (!n || /^(nenhum|nenhuma|nega|não|nao)\.?$/i.test(n)) return a || n;
+    if (!a || /^(nenhum|nenhuma|nega|não|nao)\.?$/i.test(a)) return n;
+    if (a.toLowerCase().includes(n.toLowerCase())) return a;
+    return `${a}; ${n}`.slice(0, 2000);
+  };
+
   router.get("/triage/:token", (req, res) => {
     const row = loadAppointmentByToken(db, req.params.token, "triage_token");
     if (!row) {
@@ -1136,7 +1147,7 @@ export function createPublicRouter(db) {
         endsAt: row.ends_at,
         status: row.status,
         triageCompletedAt: row.triage_completed_at,
-        chiefComplaint: row.chief_complaint || row.patient_chief_complaint || "",
+        chiefComplaint: row.chief_complaint || "",
         confirmToken: row.confirm_token,
       },
       clinic: {
@@ -1152,15 +1163,17 @@ export function createPublicRouter(db) {
         role: row.professional_role,
         avatarUrl: row.professional_avatar_url,
       },
+      // O link vai para quem agendou, que pode não ser o dono da ficha (basta saber o telefone):
+      // nada do cadastro antigo sai daqui. Só o primeiro nome e o formulário em branco.
       patient: {
-        name: row.patient_name || "Paciente",
-        cpf: row.patient_cpf || "",
-        birthDate: row.patient_birth_date || "",
-        allergies: row.patient_allergies || "",
-        medications: row.patient_medications || "",
-        bloodType: row.patient_blood_type || "",
-        chiefComplaint: row.chief_complaint || row.patient_chief_complaint || "",
-        triage: safeJsonParse(row.patient_triage_json, {}),
+        name: String(row.patient_name || "Paciente").trim().split(/\s+/)[0],
+        cpf: "",
+        birthDate: "",
+        allergies: "",
+        medications: "",
+        bloodType: "",
+        chiefComplaint: row.chief_complaint || "",
+        triage: {},
       },
     });
   });
@@ -1190,7 +1203,8 @@ export function createPublicRouter(db) {
       });
     }
 
-    const existingTriage = safeJsonParse(row.patient_triage_json, {});
+    // Só guarda o que veio nesta triagem (nada do cadastro anterior entra no formulário).
+    const existingTriage = {};
     const mergedTriage = {
       ...existingTriage,
       chiefComplaint,
@@ -1219,16 +1233,16 @@ export function createPublicRouter(db) {
           SET chief_complaint = ?,
               allergies = ?,
               medications = ?,
-              blood_type = ?,
-              cpf = CASE WHEN ? != '' THEN ? ELSE cpf END,
-              birth_date = CASE WHEN ? != '' THEN ? ELSE birth_date END,
+              blood_type = CASE WHEN TRIM(COALESCE(blood_type, '')) = '' THEN ? ELSE blood_type END,
+              cpf = CASE WHEN ? != '' AND TRIM(COALESCE(cpf, '')) = '' THEN ? ELSE cpf END,
+              birth_date = CASE WHEN ? != '' AND TRIM(COALESCE(birth_date, '')) = '' THEN ? ELSE birth_date END,
               triage_json = ?,
               updated_at = ?
           WHERE id = ?
         `).run(
           chiefComplaint,
-          allergies,
-          medications,
+          somarTexto(row.patient_allergies, allergies),
+          somarTexto(row.patient_medications, medications),
           bloodType,
           cpf,
           cpf,
@@ -1561,7 +1575,7 @@ export function createPublicRouter(db) {
       return res.status(404).json({ error: "Consulta nao encontrada.", code: "APPOINTMENT_NOT_FOUND" });
     }
 
-    const baseUrl = getBaseUrl(req);
+    const baseUrl = origemPublica(db);
     const title = `${row.title || row.service_name || "Consulta"} — ${row.clinic_name}`;
     const descParts = [
       `Profissional: ${row.professional_name} (${row.professional_role})`,
@@ -1594,6 +1608,12 @@ export function createPublicRouter(db) {
     const clinic = findClinicBySlugOrDefault(db, req.params.slug);
     if (!clinic) {
       return res.status(404).json({ error: "Clinica nao encontrada.", code: "CLINIC_NOT_FOUND" });
+    }
+    // A fila do dia (nome, serviço, horário) é dado pessoal: a TV só abre com o código da clínica.
+    const esperado = Buffer.from(String(tvChaveDe(db, clinic.id) || ""));
+    const dado = Buffer.from(String(req.query.k || ""));
+    if (!esperado.length || dado.length !== esperado.length || !crypto.timingSafeEqual(dado, esperado)) {
+      return res.status(401).json({ error: "Esta TV precisa do link com o código. Abra pelo botão TV do painel e copie o endereço.", code: "TV_KEY_REQUIRED" });
     }
 
     const today = getSaoPauloTodayDateStr();

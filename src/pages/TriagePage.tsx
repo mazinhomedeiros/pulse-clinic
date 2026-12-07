@@ -89,7 +89,7 @@ export const TriagePage: React.FC<TriagePageProps> = ({ token }) => {
   const [cpf, setCpf] = useState("");
   const [birthDate, setBirthDate] = useState("");
   const [surgeries, setSurgeries] = useState("");
-  const [consentLgpd, setConsentLgpd] = useState(true);
+  const [consentLgpd, setConsentLgpd] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
@@ -118,7 +118,7 @@ export const TriagePage: React.FC<TriagePageProps> = ({ token }) => {
       setCpf(res.patient.cpf ? formatCpfMask(res.patient.cpf) : "");
       setBirthDate(res.patient.birthDate || "");
       setSurgeries(saved.surgeries || "");
-      setConsentLgpd(saved.consentLgpd !== false);
+      setConsentLgpd(saved.consentLgpd === true);
 
       if (res.appointment.triageCompletedAt) {
         setCompletedAt(res.appointment.triageCompletedAt);
@@ -628,9 +628,10 @@ export const TriagePage: React.FC<TriagePageProps> = ({ token }) => {
                 onChange={(e) => setConsentLgpd(e.target.checked)}
               />
               <span style={{ fontSize: "var(--fs-sm)", lineHeight: 1.45 }}>
-                <strong>Privacidade clínica (LGPD):</strong> autorizo o uso destes dados
-                exclusivamente pela equipe de <strong>{clinic.name}</strong> para preparar meu
-                prontuário e atendimento.
+                <strong>Privacidade (LGPD):</strong> estes dados ficam com a equipe de{" "}
+                <strong>{clinic.name}</strong> e servem só para o meu atendimento e o meu
+                prontuário. Não são vendidos nem usados para propaganda. Li o{" "}
+                <a href="/privacidade.html" target="_blank" rel="noopener noreferrer">aviso de privacidade</a>.
               </span>
             </label>
 

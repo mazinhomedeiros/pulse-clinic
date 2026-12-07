@@ -22,6 +22,7 @@ import {
   getSetupToken,
   isDemoEnabled,
   isSetupTokenRequired,
+  lembrarOrigem,
 } from "./security.mjs";
 import { decryptSecret, encryptSecret } from "./secrets.mjs";
 import {
@@ -351,6 +352,8 @@ export function isAllowedByAccess(req) {
   if (path === "/finance/pix-charge") return R && m === "POST";
   // Caixa de hoje da recepção (o que ela recebeu, por forma de pagamento).
   if (path === "/caixa/hoje") return R && m === "GET";
+  // Link da TV com o código (a rota confere se a pessoa é da recepção/gestão daquela clínica).
+  if (path === "/tv/chave") return m === "GET";
   // Preço dos serviços para montar o pacote do contrato (só leitura).
   if (path === "/studio/services") return R && m === "GET";
   // Agenda: lista de convênios ativos para escolher quem paga o atendimento.
@@ -433,6 +436,8 @@ export function createActiveClinicMiddleware(db) {
 // ---------------------------------------------------------------------------
 
 export function createSession(db, userId, req) {
+  // Quem entra é da equipe: o endereço por onde entrou vira o dos links que vão para o paciente.
+  if (req) lembrarOrigem(db, req);
   const rawToken = makeToken(32);
   const tokenHash = hashSecret(rawToken);
   const now = new Date();

@@ -164,6 +164,31 @@ export const TvPanelPage: React.FC<{ slug: string | null }> = ({ slug }) => {
 
   const effectiveSlug = slug || "dra-helena-vilar";
 
+  // A TV só abre com o código da clínica no link (?k=). Aberta pelo painel por quem é da recepção
+  // ou da gestão, o código vem sozinho e entra no endereço: é esse link que vai para a TV.
+  const [tvKey, setTvKey] = useState<string>(() => new URLSearchParams(window.location.search).get("k") || "");
+  useEffect(() => {
+    if (tvKey) return;
+    let vivo = true;
+    api.fila
+      .tvChave(effectiveSlug)
+      .then((r) => {
+        if (!vivo) return;
+        setTvKey(r.key);
+        const u = new URL(window.location.href);
+        u.searchParams.set("k", r.key);
+        window.history.replaceState(null, "", u.toString());
+      })
+      .catch(() => {
+        if (!vivo) return;
+        setError("Esta TV precisa do link com o código. Abra pelo botão TV do painel e copie o endereço para a TV.");
+        setLoading(false);
+      });
+    return () => {
+      vivo = false;
+    };
+  }, [tvKey, effectiveSlug]);
+
   const triggerCallAudio = useCallback((call: TvCallItem) => {
     setPulsing(true);
     window.setTimeout(() => setPulsing(false), 3200);
@@ -173,7 +198,8 @@ export const TvPanelPage: React.FC<{ slug: string | null }> = ({ slug }) => {
 
   const loadTv = useCallback(async () => {
     try {
-      const payload = (await api.pub.getTv(effectiveSlug)) as unknown as TvPayload;
+      if (!tvKey) return;
+      const payload = (await api.pub.getTv(effectiveSlug, tvKey)) as unknown as TvPayload;
       setData(payload);
       setError("");
       setLoading(false);
@@ -195,7 +221,7 @@ export const TvPanelPage: React.FC<{ slug: string | null }> = ({ slug }) => {
       setError(err instanceof Error ? err.message : "Não foi possível atualizar o painel TV.");
       setLoading(false);
     }
-  }, [effectiveSlug, triggerCallAudio]);
+  }, [effectiveSlug, tvKey, triggerCallAudio]);
 
   useEffect(() => {
     loadTv();

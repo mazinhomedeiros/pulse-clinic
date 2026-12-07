@@ -3885,3 +3885,7 @@
 .cl-bk-paga-op span { font-size: 12.5px; color: var(--cl-tinta-2); line-height: 1.35; }
 .cl-bk-paga-op.is-on { background: var(--cl-branco); box-shadow: inset 0 0 0 2px var(--cl-cor), 0 10px 20px -14px var(--cl-cor); }
 @media (max-width: 520px) { .cl-bk-paga { grid-template-columns: 1fr; } }
+
+/* Aviso de privacidade no último passo do agendamento */
+.cl-bk-privacy { margin: 0 0 10px; font-size: 0.8rem; line-height: 1.45; opacity: 0.75; }
+.cl-bk-privacy a { color: inherit; text-decoration: underline; }

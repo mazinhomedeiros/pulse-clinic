@@ -3858,3 +3858,7 @@ html.sem-transicao *::after {
 .auth-demo-roles span { margin-right: 2px; }
 .ag-hour-slot:disabled, .ag-hour-slot:disabled:hover { cursor: default; background: transparent; }
 .ag-hour-slot:disabled .ag-slot-hint { display: none; }
+
+/* Termos e privacidade abaixo do login */
+.auth-legal { margin: 14px 0 0; font-size: 0.8rem; line-height: 1.45; opacity: 0.7; }
+.auth-legal a { color: inherit; text-decoration: underline; }

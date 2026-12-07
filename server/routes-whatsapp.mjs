@@ -3,7 +3,7 @@ import { createActiveClinicMiddleware, createRequireAuth } from "./auth.mjs";
 import { conversationScope } from "./atendimento.mjs";
 import { recordRecoveryAction } from "./routes-growth.mjs";
 import { generatePixPayload, makePixTxid } from "./pix.mjs";
-import { audit } from "./security.mjs";
+import { audit, origemDoPainel } from "./security.mjs";
 
 function sendError(res, err, fallback = "Erro no WhatsApp.") {
   const status = Number(err?.status) || 500;
@@ -71,9 +71,7 @@ function formatMessage(m) {
   };
 }
 
-function baseOrigin(req) {
-  return `${req.protocol}://${req.get("host")}`;
-}
+const baseOrigin = (req) => origemDoPainel(req);
 
 /** /api/admin/whatsapp — Conversas e Conexoes da clinica ativa. */
 const CONTACT_SELECT = `
@@ -146,6 +144,10 @@ export function createWhatsAppAdminRouter(db, wa, ai, team) {
     if (!requireManager(req, res)) return;
     try {
       const role = req.body?.role === "admin" ? "admin" : "atendente";
+      // Mesma regra da tela de equipe: só o dono dá (ou tira) acesso de gestão.
+      if (role === "admin" && req.clinicRole !== "owner") {
+        return res.status(403).json({ error: "Só o dono da clínica cria alguém da gestão.", code: "OWNER_ONLY" });
+      }
       const user = team.addMember(req.clinic.id, { ...(req.body || {}), role });
       audit(db, req, "team.member_added", { meta: { userId: user.id, role } });
       res.status(201).json(teamFor(req));
@@ -157,6 +159,10 @@ export function createWhatsAppAdminRouter(db, wa, ai, team) {
   router.delete("/team/members/:userId", (req, res) => {
     if (!requireManager(req, res)) return;
     try {
+      const alvo = db.prepare("SELECT role FROM clinic_members WHERE clinic_id = ? AND user_id = ?").get(req.clinic.id, String(req.params.userId));
+      if (alvo?.role === "admin" && req.clinicRole !== "owner") {
+        return res.status(403).json({ error: "Só o dono da clínica tira alguém da gestão.", code: "OWNER_ONLY" });
+      }
       team.removeMember(req.clinic.id, String(req.params.userId), req.user.id);
       audit(db, req, "team.member_removed", { meta: { userId: req.params.userId } });
       res.json(teamFor(req));

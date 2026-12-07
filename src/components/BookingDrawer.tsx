@@ -1392,6 +1392,11 @@ export const BookingDrawer: React.FC<BookingDrawerProps> = ({
               </button>
             </div>
           ) : (
+            <>
+            <p className="cl-bk-privacy">
+              Seus dados vão só para a clínica, para marcar e fazer o seu atendimento.{" "}
+              <a href="/privacidade.html" target="_blank" rel="noopener noreferrer">Aviso de privacidade</a>
+            </p>
             <div className="cl-bk-foot-row">
               <button
                 type="button"
@@ -1425,6 +1430,7 @@ export const BookingDrawer: React.FC<BookingDrawerProps> = ({
                 )}
               </button>
             </div>
+            </>
           )}
         </div>
       </div>

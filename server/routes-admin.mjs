@@ -1,3 +1,4 @@
+import { audit, origemDoPainel } from "./security.mjs";
 import express from "express";
 import fs from "node:fs";
 import path from "node:path";
@@ -103,15 +104,7 @@ function buildWhatsAppUrl(phone, message) {
   return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
 }
 
-function getBaseOrigin(req) {
-  const proto = String(req.headers["x-forwarded-proto"] || req.protocol || "http")
-    .split(",")[0]
-    .trim();
-  const host = String(req.headers["x-forwarded-host"] || req.get("host") || "127.0.0.1:4320")
-    .split(",")[0]
-    .trim();
-  return `${proto}://${host}`;
-}
+const getBaseOrigin = (req) => origemDoPainel(req);
 
 function sanitizeTags(raw) {
   if (!Array.isArray(raw)) return [];
@@ -2238,7 +2231,7 @@ export function createAdminRouter(db) {
           (SELECT w.id FROM wa_contacts w WHERE w.patient_id = p.id AND w.clinic_id = p.clinic_id ORDER BY w.last_message_at DESC LIMIT 1) AS wa_contact_id,
           (SELECT MAX(w.last_message_at) FROM wa_contacts w WHERE w.patient_id = p.id AND w.clinic_id = p.clinic_id) AS wa_last_message_at
         FROM patients p
-        WHERE p.clinic_id = ?
+        WHERE p.clinic_id = ? AND p.archived_at IS NULL
         ORDER BY p.updated_at DESC
       `)
       .all(`${getSaoPauloTodayDateStr()}T00:00:00`, clinic.id);
@@ -2749,16 +2742,100 @@ export function createAdminRouter(db) {
   /**
    * DELETE /api/admin/patients/:id
    */
+  /**
+   * DELETE /api/admin/patients/:id (só gestão)
+   * LGPD + Lei 13.787/2018: prontuário se guarda por 20 anos. Se o paciente tem atendimento,
+   * prontuário, exame, anexo ou problema registrado, a ficha é ARQUIVADA: some das listas e do
+   * CRM, perde os dados de marketing, e o prontuário fica guardado. Se é só um contato (nunca foi
+   * atendido), os dados são apagados de verdade. As duas coisas ficam no registro de auditoria.
+   */
   router.delete("/patients/:id", (req, res) => {
     const clinic = req.clinic;
+    if (!req.clinicAccesses?.has("gestao")) {
+      return res.status(403).json({ error: "Só a gestão remove paciente.", code: "FORBIDDEN" });
+    }
     const current = db
-      .prepare("SELECT id FROM patients WHERE id = ? AND clinic_id = ? LIMIT 1")
+      .prepare("SELECT id, archived_at FROM patients WHERE id = ? AND clinic_id = ? LIMIT 1")
       .get(req.params.id, clinic.id);
     if (!current) {
       return res.status(404).json({ error: "Paciente nao encontrado.", code: "NOT_FOUND" });
     }
+    const conta = (sql) => {
+      try {
+        return db.prepare(sql).get(current.id).n;
+      } catch {
+        return 0;
+      }
+    };
+    const temProntuario =
+      conta("SELECT COUNT(*) AS n FROM clinical_notes WHERE patient_id = ?") +
+        conta("SELECT COUNT(*) AS n FROM exames WHERE patient_id = ?") +
+        conta("SELECT COUNT(*) AS n FROM anexos WHERE patient_id = ?") +
+        conta("SELECT COUNT(*) AS n FROM patient_problems WHERE patient_id = ?") +
+        conta("SELECT COUNT(*) AS n FROM appointments WHERE patient_id = ? AND (status IN ('completed', 'in_progress', 'waiting') OR checked_in_at IS NOT NULL)") >
+      0;
+    const now = new Date().toISOString();
+    if (temProntuario) {
+      db.prepare(`
+        UPDATE patients SET archived_at = COALESCE(archived_at, ?), utm_source = '', utm_campaign = '', tags_json = '[]',
+          estimated_value_cents = 0, stage_history_json = '[]', updated_at = ?
+        WHERE id = ? AND clinic_id = ?
+      `).run(now, now, current.id, clinic.id);
+      audit(db, req, "patient.archive", { userId: req.user.id, clinicId: clinic.id, status: 200, meta: { patientId: current.id } });
+      return res.json({ ok: true, id: current.id, archived: true, message: "Paciente arquivado. O prontuário fica guardado por 20 anos, como manda a lei." });
+    }
+    db.prepare("UPDATE wa_contacts SET patient_id = NULL WHERE patient_id = ? AND clinic_id = ?").run(current.id, clinic.id);
     db.prepare("DELETE FROM patients WHERE id = ? AND clinic_id = ?").run(current.id, clinic.id);
-    return res.json({ ok: true, id: current.id });
+    audit(db, req, "patient.delete", { userId: req.user.id, clinicId: clinic.id, status: 200, meta: { patientId: current.id } });
+    return res.json({ ok: true, id: current.id, archived: false, message: "Dados do paciente apagados." });
+  });
+
+  /**
+   * GET /api/admin/patients/:id/export (só gestão)
+   * Direito de acesso e portabilidade (LGPD art. 18): tudo o que a clínica guarda do paciente, num arquivo.
+   */
+  router.get("/patients/:id/export", (req, res) => {
+    const clinic = req.clinic;
+    if (!req.clinicAccesses?.has("gestao")) {
+      return res.status(403).json({ error: "Só a gestão exporta os dados do paciente.", code: "FORBIDDEN" });
+    }
+    const patient = db.prepare("SELECT * FROM patients WHERE id = ? AND clinic_id = ? LIMIT 1").get(req.params.id, clinic.id);
+    if (!patient) return res.status(404).json({ error: "Paciente nao encontrado.", code: "NOT_FOUND" });
+    const limpa = (row) => {
+      const o = { ...row };
+      for (const k of Object.keys(o)) if (/token|secret|hash/i.test(k)) delete o[k];
+      return o;
+    };
+    const todos = (sql, ...args) => {
+      try {
+        return db.prepare(sql).all(...args).map(limpa);
+      } catch {
+        return [];
+      }
+    };
+    const contatos = todos("SELECT * FROM wa_contacts WHERE patient_id = ? AND clinic_id = ?", patient.id, clinic.id);
+    const dados = {
+      geradoEm: new Date().toISOString(),
+      clinica: { nome: clinic.name, slug: clinic.slug },
+      aviso: "Cópia dos dados pessoais que a clínica guarda sobre você (LGPD, art. 18). Arquivos anexados (exames, imagens) são listados; peça a cópia deles à clínica.",
+      paciente: limpa(patient),
+      consultas: todos("SELECT * FROM appointments WHERE patient_id = ? AND clinic_id = ? ORDER BY starts_at", patient.id, clinic.id),
+      prontuario: todos("SELECT * FROM clinical_notes WHERE patient_id = ? ORDER BY created_at", patient.id),
+      problemas: todos("SELECT * FROM patient_problems WHERE patient_id = ?", patient.id),
+      exames: todos("SELECT * FROM exames WHERE patient_id = ?", patient.id),
+      anexos: todos("SELECT * FROM anexos WHERE patient_id = ?", patient.id).map(({ file_path, ...resto }) => resto),
+      propostas: todos("SELECT * FROM proposals WHERE patient_id = ?", patient.id),
+      pagamentos: todos("SELECT * FROM transactions WHERE patient_id = ? AND clinic_id = ?", patient.id, clinic.id),
+      whatsapp: contatos.map((c) => ({
+        contato: c,
+        mensagens: todos("SELECT direction, author, body, created_at FROM wa_messages WHERE contact_id = ? AND clinic_id = ? ORDER BY created_at", c.id, clinic.id),
+      })),
+    };
+    audit(db, req, "patient.export", { userId: req.user.id, clinicId: clinic.id, status: 200, meta: { patientId: patient.id } });
+    const nome = String(patient.name || "paciente").normalize("NFD").replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase() || "paciente";
+    res.setHeader("Content-Disposition", `attachment; filename="dados-${nome}.json"`);
+    res.setHeader("Cache-Control", "no-store");
+    return res.type("application/json").send(JSON.stringify(dados, null, 2));
   });
 
   /**

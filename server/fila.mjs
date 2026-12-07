@@ -6,6 +6,7 @@
  * - Exames: pedido pelo profissional, recepcao registra a chegada, profissional avalia e deixa
  *   um recado para a recepcao; a recepcao ve a situacao e o recado, nunca o resultado.
  */
+import crypto from "node:crypto";
 import express from "express";
 import fs from "node:fs";
 import path from "node:path";
@@ -88,8 +89,8 @@ function redactDeep(value, depth = 0) {
  * clinico, os campos clinicos sao esvaziados (ficha, agenda, listas). Defesa unica, em um lugar so.
  */
 export function createClinicalRedactor() {
+  // Vale para toda resposta (ler, salvar, criar): a recepção nunca recebe dado clínico, nem de volta de um PATCH.
   return function clinicalRedactor(req, res, next) {
-    if (req.method !== "GET") return next();
     const original = res.json.bind(res);
     res.json = (body) => {
       if (req.clinicAccesses && !hasClinicalAccess(req) && body && typeof body === "object") {
@@ -219,7 +220,24 @@ function formatExam(e, req) {
   };
 }
 
+/** Código secreto da TV da recepção: sem ele, /tv/<clínica> não mostra a fila (nome e horário são dado pessoal). */
+export function tvChaveDe(db, clinicId) {
+  const row = db.prepare("SELECT tv_token FROM clinics WHERE id = ?").get(clinicId);
+  if (!row) return null;
+  if (row.tv_token) return row.tv_token;
+  const k = crypto.randomBytes(12).toString("base64url");
+  db.prepare("UPDATE clinics SET tv_token = ? WHERE id = ? AND (tv_token IS NULL OR tv_token = '')").run(k, clinicId);
+  return db.prepare("SELECT tv_token FROM clinics WHERE id = ?").get(clinicId).tv_token;
+}
+
 export function ensureFilaTables(db) {
+  if (!db.prepare("PRAGMA table_info(clinics)").all().some((c) => c.name === "tv_token")) {
+    db.exec("ALTER TABLE clinics ADD COLUMN tv_token TEXT DEFAULT NULL");
+  }
+  // Paciente arquivado (pediu para sair): some das listas, o prontuário fica guardado.
+  if (!db.prepare("PRAGMA table_info(patients)").all().some((c) => c.name === "archived_at")) {
+    db.exec("ALTER TABLE patients ADD COLUMN archived_at TEXT DEFAULT NULL");
+  }
   db.exec(`
     CREATE TABLE IF NOT EXISTS recepcao_tarefas (
       id TEXT PRIMARY KEY,
@@ -607,6 +625,18 @@ export function createFilaRouter(db, { requireAuth, activeClinic, examesDir, ai 
     db.prepare("UPDATE recepcao_tarefas SET done_at = ?, done_by = ? WHERE clinic_id = ? AND appointment_id = ? AND kind = 'cobrar' AND done_at IS NULL").run(ts, who(req), req.clinic.id, a.id);
     audit(db, req, "fila.pagamento", { meta: { appointmentId: a.id, method, transactionId: txId } });
     return res.status(201).json({ ok: true, transactionId: txId });
+  });
+
+  /** Link da TV com o código: só para quem é da recepção ou da gestão daquela clínica. */
+  router.get("/tv/chave", (req, res) => {
+    const slug = String(req.query.slug || "");
+    const clinic = slug ? db.prepare("SELECT id, slug FROM clinics WHERE slug = ?").get(slug) : db.prepare("SELECT id, slug FROM clinics WHERE id = ?").get(req.clinic.id);
+    if (!clinic) return res.status(404).json({ error: "Clínica não encontrada.", code: "NOT_FOUND" });
+    const m = db.prepare("SELECT role, accesses, professional_id FROM clinic_members WHERE clinic_id = ? AND user_id = ?").get(clinic.id, req.user.id);
+    const acc = m ? parseAccesses(m.accesses, m.role, m.professional_id) : new Set();
+    if (!acc.has("recepcao") && !acc.has("gestao")) return deny(res, "Só a recepção ou a gestão abre a TV.");
+    const k = tvChaveDe(db, clinic.id);
+    return res.json({ slug: clinic.slug, key: k, path: `/tv/${clinic.slug}?k=${encodeURIComponent(k)}` });
   });
 
   /** Caixa de hoje da recepcao: o que entrou hoje, por forma de pagamento, para fechar a gaveta no fim do dia. */

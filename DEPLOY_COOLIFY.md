@@ -34,6 +34,7 @@ NODE_ENV=production
 PORT=4320
 HOST=0.0.0.0
 PULSO_TRUST_PROXY=1
+PULSO_PUBLIC_URL=https://clinica.drafernandamota.com
 PULSO_DEMO=0
 PULSO_SETUP_TOKEN=<gere-um-codigo-forte-aqui>
 PULSO_CORS_ORIGIN=https://drafernandamota.com,https://www.drafernandamota.com

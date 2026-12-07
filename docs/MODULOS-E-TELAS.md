@@ -19,7 +19,9 @@ O Pulso divide-se em **experiência pública do paciente** (conversão e autoate
 - **Pré-Triagem Digital (`/triagem/:token` — `src/pages/TriagePage.tsx`):** coleta queixa principal, alergias, medicamentos e observações antes da consulta — os dados já caem na Ficha 360° do paciente.
 - **Proposta de Tratamento (`/p/:token` — `src/pages/ProposalPage.tsx`):** exibe plano de tratamento, valor, condições e botão de aceite com geração de Pix.
 
-### Modo TV por Voz (`/tv/:slug`)
+### Modo TV por Voz (`/tv/:slug?k=código`)
+
+A TV só mostra a fila com o código secreto da clínica no link. Quem é da recepção ou da gestão abre pelo botão **TV** do painel e o código entra sozinho no endereço.
 - **Arquivo:** `src/pages/TvPanelPage.tsx`.
 - **O que faz:** placar tipográfico de alto contraste legível a 5 metros na TV da recepção, mostrando o paciente chamado no momento, consultório/sala, fila dos próximos 4 atendimentos, histórico das últimas chamadas, relógio ao vivo, aviso sonoro via **Web Audio API** e leitura por voz em `pt-BR` (`speechSynthesis`).
 - **Print real:**

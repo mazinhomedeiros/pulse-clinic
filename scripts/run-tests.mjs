@@ -36,6 +36,7 @@ import { createApp } from "../server/index.mjs";
 import { seedDatabase } from "../server/seed.mjs";
 import { backfillClinicMembers, hashPassword } from "../server/db.mjs";
 import { hardenInstallation } from "../server/auth.mjs";
+import { origemPublica } from "../server/security.mjs";
 import crypto from "node:crypto";
 
 let passed = 0;
@@ -498,9 +499,14 @@ try {
       "Receita recebida deve refletir baixa do Pix",
     );
 
-    const tvRes = await httpJson(`/api/public/tv/${clinicA.slug}`);
+    // TV: sem o código não mostra a fila; com o código que o painel entrega, mostra.
+    assert.equal((await httpJson(`/api/public/tv/${clinicA.slug}`)).status, 401);
+    const chave = await httpJson(`/api/admin/tv/chave?slug=${clinicA.slug}`, { headers: { Cookie: adminCookie, "X-Clinic-Id": clinicA.id } });
+    assert.equal(chave.status, 200, JSON.stringify(chave.json));
+    const tvRes = await httpJson(`/api/public/tv/${clinicA.slug}?k=${encodeURIComponent(chave.json.key)}`);
     assert.equal(tvRes.status, 200);
     assert.equal(tvRes.json.clinic.slug, clinicA.slug);
+    assert.equal((await httpJson(`/api/public/tv/${clinicA.slug}?k=${"x".repeat(chave.json.key.length)}`)).status, 401);
   });
 
   await test("Isolamento Multi-Clinica: clonar clinica B nao vaza pacientes da clinica A", async () => {
@@ -2586,6 +2592,120 @@ try {
       assert.ok(r.status === 404 || r.status === 403, `outra clínica não abre a conversa (${r.status})`);
       const env = await httpJson(`/api/admin/whatsapp/conversations/${conversa.id}/messages`, { method: "POST", headers: { Cookie: intruso, "Content-Type": "application/json" }, body: JSON.stringify({ text: "oi" }) });
       assert.ok(env.status === 404 || env.status === 403, `outra clínica não manda mensagem na conversa (${env.status})`);
+    }
+  });
+
+  await test("Segurança/agendamento público: quem sabe o telefone não lê nem troca a ficha; triagem só soma alergia; link não usa Host forjado", async () => {
+    const pac = db.prepare("SELECT id, phone FROM patients WHERE clinic_id = ? AND phone != '' ORDER BY id LIMIT 1").get(clinicA.id);
+    db.prepare("UPDATE patients SET name = 'Maria Original', cpf = '111.111.111-11', email = 'maria@real.test', allergies = 'Dipirona', medications = 'Losartana', blood_type = 'O+' WHERE id = ?").run(pac.id);
+    const pub = await httpJson(`/api/public/clinic/${clinicA.slug}`);
+    const svc = pub.json.services[0];
+    const prof = pub.json.professionals[0];
+    const slots = await httpJson(`/api/public/clinic/${clinicA.slug}/slots?serviceId=${svc.id}&professionalId=${prof.id}&days=21`);
+    const livre = slots.json.slots.filter((x) => x.available !== false).at(-1);
+    const book = await httpJson(`/api/public/clinic/${clinicA.slug}/book`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Forwarded-Host": "site-falso.test", Host: "site-falso.test" },
+      body: JSON.stringify({ serviceId: svc.id, professionalId: prof.id, startsAt: livre.startsAt, patientName: "Invasor Trocando Nome", patientPhone: pac.phone, patientEmail: "invasor@x.test", cpf: "999.999.999-99", chiefComplaint: "Teste" }),
+    });
+    assert.equal(book.status, 201, JSON.stringify(book.json));
+    assert.ok(!JSON.stringify(book.json).includes("site-falso"), "link não pode usar o Host do pedido");
+    assert.ok(!origemPublica(db).includes("site-falso"));
+    const ficha = { ...db.prepare("SELECT name, cpf, email FROM patients WHERE id = ?").get(pac.id) };
+    assert.deepEqual(ficha, { name: "Maria Original", cpf: "111.111.111-11", email: "maria@real.test" });
+    // O link da triagem vai para quem agendou: nada da ficha antiga.
+    const tok = book.json.appointment.triageToken;
+    const tri = await httpJson(`/api/public/triage/${tok}`);
+    assert.equal(tri.status, 200);
+    const dump = JSON.stringify(tri.json);
+    for (const segredo of ["Dipirona", "Losartana", "111.111.111-11", "Original", "O+"]) assert.ok(!dump.includes(segredo), `triagem vazou ${segredo}`);
+    // Formulário vazio não apaga; alergia nova soma; CPF e sangue não são trocados.
+    await httpJson(`/api/public/triage/${tok}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chiefComplaint: "Dor de cabeça", allergies: "", medications: "", cpf: "222.222.222-22", bloodType: "AB-" }) });
+    let depois = { ...db.prepare("SELECT allergies, medications, cpf, blood_type FROM patients WHERE id = ?").get(pac.id) };
+    assert.deepEqual(depois, { allergies: "Dipirona", medications: "Losartana", cpf: "111.111.111-11", blood_type: "O+" });
+    await httpJson(`/api/public/triage/${tok}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chiefComplaint: "Dor de cabeça", allergies: "Penicilina", medications: "nenhum" }) });
+    depois = db.prepare("SELECT allergies, medications FROM patients WHERE id = ?").get(pac.id);
+    assert.equal(depois.allergies, "Dipirona; Penicilina");
+    assert.equal(depois.medications, "Losartana");
+  });
+
+  await test("Segurança/recepção e equipe: salvar a ficha não devolve dado clínico; só o dono cria ou tira admin; TV com código", async () => {
+    const now = new Date().toISOString();
+    const criar = (id, email, role, accesses) => {
+      db.prepare("INSERT INTO users (id, name, email, password_hash, role, default_clinic_id, active, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?)").run(id, email, email, hashPassword("senha-forte-da-equipe-1"), role, clinicA.id, now);
+      db.prepare("INSERT INTO clinic_members (user_id, clinic_id, role, accesses, created_at) VALUES (?, ?, ?, ?, ?)").run(id, clinicA.id, role, accesses, now);
+    };
+    criar("usr_sec_rec", "rec@seg.test", "atendente", "recepcao");
+    criar("usr_sec_adm", "adm@seg.test", "admin", "gestao");
+    criar("usr_sec_enf", "enf@seg.test", "atendente", "enfermagem");
+    const H = async (email) => ({ "Content-Type": "application/json", Cookie: (await loginAs(email, "senha-forte-da-equipe-1")).cookie, "X-Clinic-Id": clinicA.id });
+    const rec = await H("rec@seg.test");
+    const adm = await H("adm@seg.test");
+    const enf = await H("enf@seg.test");
+
+    const pid = db.prepare("SELECT id FROM patients WHERE clinic_id = ? AND allergies != '' LIMIT 1").get(clinicA.id).id;
+    const alergia = db.prepare("SELECT allergies FROM patients WHERE id = ?").get(pid).allergies;
+    const lida = await httpJson(`/api/admin/patients/${pid}`, { headers: rec });
+    assert.ok(!JSON.stringify(lida.json).includes(alergia), "leitura da recepção sem alergia");
+    const salva = await httpJson(`/api/admin/patients/${pid}`, { method: "PATCH", headers: rec, body: "{}" });
+    assert.ok(salva.status < 500, salva.text);
+    assert.ok(!JSON.stringify(salva.json).includes(alergia), "resposta do PATCH da recepção não pode trazer alergia");
+    assert.equal(db.prepare("SELECT allergies FROM patients WHERE id = ?").get(pid).allergies, alergia, "e nada é apagado");
+
+    // Admin que não é dono não cria nem tira admin pela equipe do WhatsApp.
+    const novoAdm = await httpJson("/api/admin/whatsapp/team/members", { method: "POST", headers: adm, body: JSON.stringify({ name: "Outro Admin", email: "outro-adm@seg.test", password: "senha-inicial-forte", role: "admin" }) });
+    assert.equal(novoAdm.status, 403, novoAdm.text);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM users WHERE email = 'outro-adm@seg.test'").get().n, 0);
+    const tira = await httpJson("/api/admin/whatsapp/team/members/usr_sec_adm", { method: "DELETE", headers: { ...adm } });
+    assert.equal(tira.status, 403);
+    const atendente = await httpJson("/api/admin/whatsapp/team/members", { method: "POST", headers: adm, body: JSON.stringify({ name: "Atendente Nova", email: "atendente-nova@seg.test", password: "senha-inicial-forte" }) });
+    assert.equal(atendente.status, 201, atendente.text);
+    const dono = await httpJson("/api/admin/whatsapp/team/members", { method: "POST", headers: { "Content-Type": "application/json", Cookie: adminCookie, "X-Clinic-Id": clinicA.id }, body: JSON.stringify({ name: "Admin do Dono", email: "admin-do-dono@seg.test", password: "senha-inicial-forte", role: "admin" }) });
+    assert.equal(dono.status, 201, dono.text);
+
+    // TV: recepção pega o código; enfermagem não; sem código nada sai.
+    const k = await httpJson(`/api/admin/tv/chave?slug=${clinicA.slug}`, { headers: rec });
+    assert.equal(k.status, 200);
+    assert.equal((await httpJson(`/api/admin/tv/chave?slug=${clinicA.slug}`, { headers: enf })).status, 403);
+    assert.equal((await httpJson(`/api/public/tv/${clinicA.slug}`)).status, 401);
+    assert.equal((await httpJson(`/api/public/tv/${clinicA.slug}?k=${encodeURIComponent(k.json.key)}`)).status, 200);
+  });
+
+  await test("LGPD: gestão baixa os dados do paciente; remover arquiva quem tem prontuário e apaga quem nunca foi atendido; recepção não faz nenhum dos dois", async () => {
+    const G = { "Content-Type": "application/json", Cookie: adminCookie, "X-Clinic-Id": clinicA.id };
+    const rec = { "Content-Type": "application/json", Cookie: (await loginAs("rec@seg.test", "senha-forte-da-equipe-1")).cookie, "X-Clinic-Id": clinicA.id };
+    const comFicha = db.prepare("SELECT p.id FROM patients p WHERE p.clinic_id = ? AND EXISTS (SELECT 1 FROM clinical_notes n WHERE n.patient_id = p.id) LIMIT 1").get(clinicA.id).id;
+    const notas = db.prepare("SELECT COUNT(*) AS n FROM clinical_notes WHERE patient_id = ?").get(comFicha).n;
+
+    assert.equal((await httpJson(`/api/admin/patients/${comFicha}/export`, { headers: rec })).status, 403);
+    const exp = await httpJson(`/api/admin/patients/${comFicha}/export`, { headers: G });
+    assert.equal(exp.status, 200, exp.text);
+    assert.match(exp.headers.get("content-disposition") || "", /attachment/);
+    assert.equal(exp.json.paciente.id, comFicha);
+    assert.equal(exp.json.prontuario.length, notas);
+    assert.ok(!/token|password_hash|file_path/.test(exp.text), "arquivo não leva token, senha nem caminho do servidor");
+
+    assert.equal((await httpJson(`/api/admin/patients/${comFicha}`, { method: "DELETE", headers: rec })).status, 403);
+    const arq = await httpJson(`/api/admin/patients/${comFicha}`, { method: "DELETE", headers: G });
+    assert.equal(arq.status, 200, arq.text);
+    assert.equal(arq.json.archived, true);
+    assert.ok(db.prepare("SELECT archived_at FROM patients WHERE id = ?").get(comFicha).archived_at);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM clinical_notes WHERE patient_id = ?").get(comFicha).n, notas, "prontuário continua guardado");
+    const lista = await httpJson("/api/admin/patients", { headers: G });
+    assert.ok(!JSON.stringify(lista.json).includes(comFicha), "arquivado some da lista");
+
+    const now = new Date().toISOString();
+    db.prepare("INSERT INTO patients (id, clinic_id, name, phone, created_at, updated_at) VALUES ('pat_lgpd_lead', ?, 'Contato Só Do Site', '11900001111', ?, ?)").run(clinicA.id, now, now);
+    const apaga = await httpJson("/api/admin/patients/pat_lgpd_lead", { method: "DELETE", headers: G });
+    assert.equal(apaga.json.archived, false);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM patients WHERE id = 'pat_lgpd_lead'").get().n, 0);
+    const acoes = db.prepare("SELECT action FROM audit_log WHERE action IN ('patient.export', 'patient.archive', 'patient.delete')").all().map((r) => r.action);
+    for (const a of ["patient.export", "patient.archive", "patient.delete"]) assert.ok(acoes.includes(a), `auditoria sem ${a}`);
+
+    // Termos e aviso de privacidade no ar.
+    for (const pagina of ["/privacidade.html", "/termos-de-uso.html"]) {
+      const r = await fetch(`${BASE}${pagina}`);
+      if (r.status !== 404) assert.equal(r.status, 200, pagina);
     }
   });
 

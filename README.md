@@ -1,5 +1,13 @@
 <p align="center"><a href="#bugs-e-prs"><img src="https://img.shields.io/badge/%F0%9F%90%9E%20Bugs%20e%20PRs-leia%20antes%20de%20abrir-ef4444?style=for-the-badge" alt="Bugs e PRs: leia antes de abrir"></a></p>
 
+> [!IMPORTANT]
+> **Atualização de segurança (05/12/2026).** Se você baixou o Pulso antes e o `git pull` der erro, rode uma vez dentro da pasta:
+> ```
+> git fetch origin
+> git reset --hard origin/main
+> ```
+> Atenção: isso descarta alterações que você tenha feito no código. Depois disso o `git pull` volta a funcionar normalmente.
+
 <div align="center">
 
 <img src="docs/assets/pulsinho.png" width="112" alt="Pulsinho, o mascote do Pulso" />
@@ -62,6 +70,8 @@ Quer só dar uma olhada antes? Abra <http://127.0.0.1:4320/admin?demo> e entre n
 
 ## Atualizações
 
+- **05/12/2026 · LGPD.** Termos de uso e aviso de privacidade (com link no agendamento, na triagem e no login), **Baixar dados** e **Remover** na ficha do paciente (quem já foi atendido é arquivado e o prontuário fica guardado 20 anos) e consentimento da triagem que não vem mais marcado.
+- **05/12/2026 · Correção de segurança, atualize.** ⚠️ O agendamento pelo site não mexe mais na ficha de quem já é paciente (antes, quem sabia o telefone trocava o nome e via CPF, alergias e remédios no link da triagem). A triagem agora só **soma** alergias e remédios, nunca apaga. A recepção não recebe dado clínico nem na resposta de quando salva a ficha. Os links que vão para o paciente usam o endereço da clínica, não o que vem no pedido (configure `PULSO_PUBLIC_URL` no servidor). Só o dono cria ou tira alguém da gestão. E a **TV da recepção agora abre com um código**: clique em **TV** no painel e use o endereço que aparece (termina em `?k=...`) no aparelho da recepção.
 - **05/12/2026 · Primeira versão. 🫀** O Pulso sai do forno: agenda com sinal no Pix, recepção que recebe no Pix (QR na hora), no dinheiro (com troco) ou no cartão e fecha o caixa do dia, fila com chamada na TV por voz, prontuário com CID-10, SIGTAP e corpo 3D com zoom onde você aponta, WhatsApp com IA, financeiro, CRM, relatórios, contratos, Radar SUS e o site da clínica. Vem muito mais por aí.
 
 ## Sobre
@@ -75,7 +85,7 @@ Sistema de gestão para clínicas particulares e credenciadas ao SUS. Junta o si
 - **Site da clínica e agendamento:** página pronta com fotos, serviços e horários livres. O paciente marca sozinho e paga o sinal no Pix; horário ocupado é recusado.
 - **Agenda Blindada:** dia e semana, encaixes, bloqueios, confirmação e reagendamento pelo link do paciente.
 - **Recepção e caixa:** fila do dia, chegada, Pix com QR e copia e cola gerado na hora, dinheiro com troco, cartão, e o caixa de hoje separado por forma de pagamento.
-- **Fila e TV:** chamada na TV da recepção com voz em português, sala de espera ao vivo e prioridade por risco.
+- **Fila e TV:** chamada na TV da recepção com voz em português, sala de espera ao vivo e prioridade por risco. A TV abre com um código secreto no link: clique em **TV** no painel e use esse endereço no aparelho.
 - **Prontuário:** evolução com CID-10 (15.615) e SIGTAP (5.572), problemas do paciente, exames, anexos, impressão A4 e mapa do corpo em 3D.
 - **Conversas no WhatsApp:** todas as conversas da clínica num lugar, setores, e uma IA que responde, triagem e passa para a equipe em assunto de saúde.
 - **CRM e recuperação:** funil Kanban, orçamentos parados, faltas e retornos vencidos com mensagem pronta.
@@ -173,6 +183,7 @@ Coloque um proxy com HTTPS na frente: o do Dokploy ou Coolify, Caddy (`seu-domin
 | `PORT` / `HOST` | Porta (padrão `4320`) e endereço (padrão `127.0.0.1`; no Docker, `0.0.0.0`). |
 | `NODE_ENV=production` | Modo produção: sem demo, CORS fechado e código de instalação. |
 | `PULSO_SETUP_TOKEN` | Código de instalação fixo (senão um aleatório sai no log). |
+| `PULSO_PUBLIC_URL` | Endereço da clínica na internet (ex.: `https://pulso.suaclinica.com.br`). É ele que vai nos links de confirmação, triagem e Pix. Sem ela, o Pulso usa o endereço por onde a equipe entrou no painel. |
 | `PULSO_TRUST_PROXY` | Proxy reverso confiável (ex.: `1`, `loopback`, `10.0.0.0/8`). |
 | `PULSO_DEMO=1` ou `0` | Liga ou desliga a clínica de demonstração. |
 
@@ -244,7 +255,19 @@ data/                   Banco local, chaves e arquivos (nunca vai para o git)
 - **Não publique nem inclua `data/`, bancos SQLite, chaves, tokens ou sessões do WhatsApp em commits, pacotes ou prints.** Perder a chave local impede ler os segredos que já estavam cifrados.
 - A recepção nunca recebe dado clínico: o servidor corta o prontuário antes de responder, não só a tela.
 - Senhas com scrypt, sessão HttpOnly, proteção contra força bruta e CSRF, CORS fechado, webhooks que não alcançam a rede interna e chaves de API limitadas.
-- Pacientes e dados de saúde são dados sensíveis pela LGPD. Quem instala é responsável por guardar, proteger e usar esses dados direito.
+- O banco **não é criptografado inteiro** (só senhas, chaves e tokens são). Use disco criptografado no servidor (FileVault, BitLocker, LUKS ou o volume criptografado do seu provedor) e backup criptografado.
+
+## LGPD, termos e privacidade
+
+Dados de saúde são **dados sensíveis** pela LGPD. A clínica que instala o Pulso é a controladora deles. O que o Pulso já faz por ela:
+
+- **Aviso de privacidade pronto** para o paciente, em [`/privacidade.html`](./POLITICA-DE-PRIVACIDADE.md), com link no agendamento, na triagem e no login. Troque os campos entre colchetes pelos dados da sua clínica.
+- **[Termos de uso](./TERMOS-DE-USO.md)** do software, em `/termos-de-uso.html`.
+- **Cópia dos dados (art. 18):** na ficha do paciente, a gestão clica em **Baixar dados** e recebe um arquivo com cadastro, consultas, prontuário, exames, pagamentos e conversas.
+- **Saída do cadastro:** **Remover** na ficha. Quem já foi atendido é **arquivado** (some das listas e do CRM, e o prontuário fica guardado 20 anos, como manda a Lei 13.787/2018). Quem nunca foi atendido é apagado de verdade.
+- **Consentimento sem caixa marcada:** na triagem o paciente marca sozinho que leu o aviso.
+- **Registro de acessos:** login, exportação, remoção e mudanças sensíveis ficam no registro de auditoria.
+- **Cada um vê o seu:** recepção sem prontuário, TV só com primeiro nome e inicial, link de triagem secreto.
 
 ## Documentação relacionada
 
@@ -253,6 +276,8 @@ data/                   Banco local, chaves e arquivos (nunca vai para o git)
 - [Arquitetura e API](./docs/ARQUITETURA-E-API.md)
 - [DATASUS e SUS](./docs/DATASUS-E-SUS.md)
 - [Guia de design](./DESIGN.md)
+- [Termos de uso](./TERMOS-DE-USO.md)
+- [Aviso de privacidade](./POLITICA-DE-PRIVACIDADE.md)
 
 ## Projeto
 

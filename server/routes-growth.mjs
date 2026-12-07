@@ -10,7 +10,7 @@ import {
   createRequireAuth,
   getMembershipRole,
 } from "./auth.mjs";
-import { audit } from "./security.mjs";
+import { audit, origemDoPainel } from "./security.mjs";
 import {
   hashSecret,
   makeId,
@@ -117,15 +117,7 @@ function buildWhatsAppUrl(phone, message) {
   return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
 }
 
-function getBaseOrigin(req) {
-  const proto = String(req.headers["x-forwarded-proto"] || req.protocol || "http")
-    .split(",")[0]
-    .trim();
-  const host = String(req.headers["x-forwarded-host"] || req.get("host") || "127.0.0.1:4320")
-    .split(",")[0]
-    .trim();
-  return `${proto}://${host}`;
-}
+const getBaseOrigin = (req) => origemDoPainel(req);
 
 function slugify(value) {
   const base = String(value || "")
@@ -740,7 +732,7 @@ export function buildRecoveryReport(
           ORDER BY a2.starts_at DESC LIMIT 1
         ) AS last_service_price_cents
       FROM patients p
-      WHERE p.clinic_id = ?
+      WHERE p.clinic_id = ? AND p.archived_at IS NULL
         AND p.last_visit_at IS NOT NULL
         AND p.last_visit_at <= ?
         AND NOT EXISTS (
@@ -2960,7 +2952,7 @@ export function createPublicApiV1Router(db) {
   router.get("/patients", requireRead, attachClinic, (req, res) => {
     const clinic = req.clinic;
     const limit = Math.min(200, Math.max(1, Number(req.query.limit || 50)));
-    const conditions = ["clinic_id = ?"];
+    const conditions = ["clinic_id = ?", "archived_at IS NULL"];
     const params = [clinic.id];
 
     if (req.query.stage) {
