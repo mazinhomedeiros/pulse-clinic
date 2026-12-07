@@ -18,6 +18,12 @@ import { createAiService } from "./ai.mjs";
 import { createAtendimentoService } from "./atendimento.mjs";
 import { seedDatabase } from "./seed.mjs";
 import { ensureFernandaClinicPreset } from "./clinic-fernanda.mjs";
+import { createEstoqueRouter, ensureEstoqueSchema } from "./estoque.mjs";
+import {
+  createGoogleCalendarAdminRouter,
+  createPublicCalendarFeedRouter,
+  ensureGoogleCalendarSchema,
+} from "./google-calendar.mjs";
 import { createPrimeiroAcessoRouter, ensurePrimeiroAcessoSchema } from "./primeiro-acesso.mjs";
 import {
   buildAllowedOrigins,
@@ -55,6 +61,8 @@ export function createApp({
   backfillClinicMembers(db);
   ensurePrimeiroAcessoSchema(db);
   ensureMidiaSchema(db);
+  ensureEstoqueSchema(db);
+  ensureGoogleCalendarSchema(db);
   ensureFernandaClinicPreset(db);
   hardenInstallation(db, { log: silent ? {} : console });
   const wa = createWhatsAppService(db, { ...(whatsappDir ? { dataDir: whatsappDir } : {}), log: silent ? {} : console });
@@ -108,12 +116,15 @@ export function createApp({
   // Rotas de autenticacao e rotas publicas
   app.use("/api/auth", createAuthRouter(db, { rateLimiter }));
   app.use("/api/public/whatsapp", createWhatsAppWebhookRouter(db, wa));
+  app.use("/api/public/calendar", createPublicCalendarFeedRouter(db));
   app.use("/api/public", createPublicRouter(db));
   app.use("/api/admin", createClinicalRedactor());
   app.use(
     "/api/admin",
     createFilaRouter(db, { requireAuth: createRequireAuth(db), activeClinic: createActiveClinicMiddleware(db), examesDir, ai }),
   );
+  app.use("/api/admin/estoque", createEstoqueRouter(db));
+  app.use("/api/admin/google-calendar", createGoogleCalendarAdminRouter(db));
   app.use("/api/admin/primeiro-acesso", createPrimeiroAcessoRouter(db));
   app.use("/api/admin/whatsapp", createWhatsAppAdminRouter(db, wa, ai, team));
   app.use("/api/admin", createAdminRouter(db));

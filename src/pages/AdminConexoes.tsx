@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
+  CalendarSync,
   CheckCircle2,
   Copy,
   Loader2,
@@ -30,6 +31,7 @@ import { navigate } from "../lib/router";
 import { AiAssistantPanel } from "../components/AiAssistantPanel";
 import { AcessosPanel } from "../components/AcessosPanel";
 import { TeamPanel } from "../components/TeamPanel";
+import { GoogleCalendarPanel } from "../components/GoogleCalendarPanel";
 import "../styles/whatsapp.css";
 import "../styles/configuracoes.css";
 
@@ -51,7 +53,7 @@ const STATUS_LABEL: Record<WaStatus["status"], string> = {
   disconnected: "Desconectado",
 };
 
-type BlocoId = "acessos" | "whatsapp" | "equipe" | "ia";
+type BlocoId = "acessos" | "whatsapp" | "equipe" | "ia" | "google-agenda";
 
 /** Bloco de configuração: vem fechado; abre ao clicar ou quando o link aponta para ele (#whatsapp, #equipe…). */
 const Bloco: React.FC<{
@@ -84,7 +86,7 @@ const Bloco: React.FC<{
   </details>
 );
 
-const BLOCOS: BlocoId[] = ["acessos", "whatsapp", "equipe", "ia"];
+const BLOCOS: BlocoId[] = ["acessos", "whatsapp", "equipe", "ia", "google-agenda"];
 const fromHash = (): BlocoId | null => {
   const h = window.location.hash.replace("#", "") as BlocoId;
   return BLOCOS.includes(h) ? h : null;
@@ -447,6 +449,17 @@ export const AdminConexoes: React.FC<{ context: AdminContextResponse }> = ({ con
         onToggle={toggle}
       >
         <AiAssistantPanel clinicId={context.clinic?.id} onNotice={flash} />
+      </Bloco>
+
+      <Bloco
+        id="google-agenda"
+        icon={<CalendarSync size={18} />}
+        title="Google Agenda"
+        desc="Sincronização bidirecional (Service Account) e feed iCal (.ics) com bloqueio automático de horários."
+        open={aberto.has("google-agenda")}
+        onToggle={toggle}
+      >
+        <GoogleCalendarPanel />
       </Bloco>
       </div>
     </div>

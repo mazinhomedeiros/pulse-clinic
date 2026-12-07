@@ -2318,7 +2318,179 @@ export const api = {
       offset?: number;
     }) => request<Record<string, unknown>>("/api/admin/sus/municipios", { query }),
   },
+
+  /* ---------- ESTOQUE CLÍNICO (LOTES, VALIDADES & PRONTUÁRIO) ---------- */
+  estoque: {
+    list: (includeInactive = false) =>
+      request<EstoqueCatalogResponse>("/api/admin/estoque", {
+        query: includeInactive ? { includeInactive: "1" } : undefined,
+      }),
+    createItem: (body: {
+      name: string;
+      category?: string;
+      unit?: string;
+      brand?: string;
+      anvisaReg?: string;
+      minQty?: number;
+      unitCostCents?: number;
+      notes?: string;
+      initialQty?: number;
+      initialLotNumber?: string;
+      initialExpiresAt?: string;
+      initialSupplier?: string;
+    }) => request<{ ok: boolean; id: string; batchId?: string | null }>("/api/admin/estoque/itens", { method: "POST", body }),
+    updateItem: (id: string, body: Record<string, unknown>) =>
+      request<{ ok: boolean }>(`/api/admin/estoque/itens/${encodeURIComponent(id)}`, { method: "PATCH", body }),
+    deleteItem: (id: string) =>
+      request<{ ok: boolean; archived?: boolean; deleted?: boolean }>(
+        `/api/admin/estoque/itens/${encodeURIComponent(id)}`,
+        { method: "DELETE" },
+      ),
+    addBatch: (
+      itemId: string,
+      body: { lotNumber: string; qty: number; expiresAt?: string; supplier?: string; unitCostCents?: number; reason?: string },
+    ) =>
+      request<{ ok: boolean; batchId: string; movementId: string }>(
+        `/api/admin/estoque/itens/${encodeURIComponent(itemId)}/lotes`,
+        { method: "POST", body },
+      ),
+    addMovement: (body: {
+      itemId: string;
+      batchId?: string | null;
+      kind?: "out" | "discard" | "adjust";
+      qty: number;
+      patientId?: string | null;
+      appointmentId?: string | null;
+      clinicalNoteId?: string | null;
+      applicationArea?: string;
+      reason?: string;
+      allowExpired?: boolean;
+    }) =>
+      request<{ ok: boolean; movement: EstoqueMovement; remainingBatchQty: number }>(
+        "/api/admin/estoque/movimentacoes",
+        { method: "POST", body },
+      ),
+    listMovements: (query?: { itemId?: string; patientId?: string; appointmentId?: string; kind?: string; limit?: number }) =>
+      request<{ movements: EstoqueMovement[] }>("/api/admin/estoque/movimentacoes", { query }),
+    revertMovement: (id: string) =>
+      request<{ ok: boolean }>(`/api/admin/estoque/movimentacoes/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  },
+
+  /* ---------- GOOGLE AGENDA ---------- */
+  googleCalendar: {
+    get: () => request<GoogleCalendarConfig>("/api/admin/google-calendar"),
+    save: (body: {
+      enabled?: boolean;
+      mode?: "service_account" | "ical";
+      calendarId?: string;
+      serviceAccountJson?: string;
+      clearServiceAccount?: boolean;
+      icalImportUrl?: string;
+      clearIcalImportUrl?: boolean;
+      blockExternalBusy?: boolean;
+      pushAppointments?: boolean;
+    }) => request<GoogleCalendarConfig>("/api/admin/google-calendar", { method: "PUT", body }),
+    test: () =>
+      request<{ ok: boolean; calendarSummary: string; timeZone?: string; busyCountNext7Days: number }>(
+        "/api/admin/google-calendar/test",
+        { method: "POST", body: {} },
+      ),
+    syncNow: () =>
+      request<{ ok: boolean; pushed: number; errors: number; externalBusy: number }>(
+        "/api/admin/google-calendar/sync-now",
+        { method: "POST", body: {} },
+      ),
+    rotateFeedToken: () =>
+      request<GoogleCalendarConfig>("/api/admin/google-calendar/rotate-feed-token", { method: "POST", body: {} }),
+  },
 };
+
+export interface EstoqueBatch {
+  id: string;
+  itemId: string;
+  lotNumber: string;
+  expiresAt: string;
+  qtyInitial: number;
+  qtyAvailable: number;
+  unitCostCents: number;
+  supplier: string;
+  receivedAt: string;
+  expiryStatus: "valido" | "vencendo" | "vencido" | "sem_validade";
+  daysToExpire: number | null;
+}
+
+export interface EstoqueItem {
+  id: string;
+  name: string;
+  category: string;
+  unit: string;
+  brand: string;
+  anvisaReg: string;
+  minQty: number;
+  unitCostCents: number;
+  notes: string;
+  active: boolean;
+  qtyAvailable: number;
+  qtyUsable: number;
+  stockStatus: "ok" | "baixo" | "zerado";
+  hasExpired: boolean;
+  hasExpiringSoon: boolean;
+  nextExpiry: string;
+  batches: EstoqueBatch[];
+  activeBatches: EstoqueBatch[];
+}
+
+export interface EstoqueMovement {
+  id: string;
+  itemId: string;
+  itemName: string;
+  itemUnit: string;
+  itemBrand: string;
+  itemCategory: string;
+  batchId: string | null;
+  kind: "in" | "out" | "discard" | "adjust";
+  qty: number;
+  lotNumber: string;
+  expiresAt: string;
+  patientId: string | null;
+  patientName: string;
+  appointmentId: string | null;
+  appointmentStartsAt: string | null;
+  clinicalNoteId: string | null;
+  applicationArea: string;
+  reason: string;
+  unitCostCents: number;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface EstoqueCatalogResponse {
+  categories: string[];
+  units: string[];
+  summary: {
+    totalItems: number;
+    lowStockCount: number;
+    outOfStockCount: number;
+    expiringSoonCount: number;
+    expiredCount: number;
+    totalValueCents: number;
+  };
+  items: EstoqueItem[];
+}
+
+export interface GoogleCalendarConfig {
+  enabled: boolean;
+  mode: "service_account" | "ical";
+  calendarId: string;
+  serviceAccountEmail: string;
+  hasServiceAccount: boolean;
+  hasIcalImportUrl: boolean;
+  blockExternalBusy: boolean;
+  pushAppointments: boolean;
+  lastSyncAt: string | null;
+  lastError: string;
+  icalFeedUrl: string;
+}
 
 export type PrimeiroAcesso = {
   mostrar: boolean;

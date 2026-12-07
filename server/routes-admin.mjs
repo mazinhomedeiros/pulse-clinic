@@ -22,6 +22,7 @@ import { dispatchWebhookEvent } from "./webhooks.mjs";
 import { openSusDatabase, resolveSusDbPath } from "./datasus.mjs";
 import { countClinicSusAlerts } from "./sus-clinica.mjs";
 import { touchProblemFromNote } from "./problemas.mjs";
+import { scheduleGoogleSync } from "./google-calendar.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.resolve(__dirname, "..", "data");
@@ -1439,6 +1440,7 @@ export function createAdminRouter(db) {
           `)
           .get(apptId);
 
+        scheduleGoogleSync(db, clinic.id, apptId);
         return res.status(201).json({
           appointment: formatAppointmentRow(created, baseOrigin, clinic.name),
         });
@@ -1611,6 +1613,7 @@ export function createAdminRouter(db) {
         req.user?.name || "admin",
       );
 
+      scheduleGoogleSync(db, clinic.id, apptId);
       const createdRow = db
         .prepare(`
           SELECT
@@ -1815,6 +1818,7 @@ export function createAdminRouter(db) {
       }
     }
 
+    scheduleGoogleSync(db, clinic.id, current.id);
     const updatedRow = db
       .prepare(`
         SELECT
@@ -1872,6 +1876,7 @@ export function createAdminRouter(db) {
       nowIso,
       current.id,
     );
+    scheduleGoogleSync(db, clinic.id, current.id);
     dispatchWebhookEvent(db, clinic.id, "appointment.cancelled", {
       appointmentId: current.id,
       patientId: current.patient_id,
@@ -1929,6 +1934,7 @@ export function createAdminRouter(db) {
       }
     }
 
+    scheduleGoogleSync(db, clinic.id, current.id);
     const updatedRow = db
       .prepare(`
         SELECT
@@ -1984,6 +1990,7 @@ export function createAdminRouter(db) {
       promotePatientStage(db, current.patient_id, "confirmado", "Check-in na recepcao", req.user?.name || "admin");
     }
 
+    scheduleGoogleSync(db, clinic.id, current.id);
     const updatedRow = db
       .prepare(`
         SELECT
@@ -2047,6 +2054,7 @@ export function createAdminRouter(db) {
       WHERE id = ?
     `).run(nowIso, roomName, nowIso, nowIso, current.id);
 
+    scheduleGoogleSync(db, clinic.id, current.id);
     const updatedRow = db
       .prepare(`
         SELECT
@@ -2172,6 +2180,7 @@ export function createAdminRouter(db) {
       );
     }
 
+    scheduleGoogleSync(db, clinic.id, current.id);
     const updatedRow = db
       .prepare(`
         SELECT

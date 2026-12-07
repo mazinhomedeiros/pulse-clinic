@@ -70,6 +70,7 @@ const AdminConexoes = lazy(() =>
   import("./pages/AdminConexoes").then((m) => ({ default: m.AdminConexoes })),
 );
 const AdminServicos = lazy(() => import("./pages/AdminServicos").then((m) => ({ default: m.AdminServicos })));
+const AdminEstoque = lazy(() => import("./pages/AdminEstoque").then((m) => ({ default: m.AdminEstoque })));
 const AdminRelatorios = lazy(() => import("./pages/AdminRelatorios").then((m) => ({ default: m.AdminRelatorios })));
 const AdminContratos = lazy(() => import("./pages/AdminContratos").then((m) => ({ default: m.AdminContratos })));
 const AdminAtendimentos = lazy(() =>
@@ -441,6 +442,7 @@ export const App: React.FC = () => {
           {route.section === "pedagio" && <AdminPedagio />}
           {route.section === "ia" && <AdminIa />}
           {route.section === "servicos" && <AdminServicos context={adminCtx} />}
+          {route.section === "estoque" && <AdminEstoque context={adminCtx} canManage={accesses.includes("gestao")} />}
           {route.section === "relatorios" && <AdminRelatorios context={adminCtx} />}
           {route.section === "contratos" && <AdminContratos context={adminCtx} soPaciente={space === "recepcao"} />}
           {route.section === "atendimentos" && <AdminAtendimentos context={adminCtx} space={space} accesses={accesses} />}

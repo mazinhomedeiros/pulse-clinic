@@ -10,6 +10,7 @@ import {
   FlaskConical,
   LayoutDashboard,
   MessageCircle,
+  Package,
   Paperclip,
   Plus,
   Printer,
@@ -28,6 +29,7 @@ import {
 import { BodyMap, bodyMarkSummary, type BodyMark, type BodyMarkHistory } from "./BodyMap";
 import { ExamesPanel } from "./ExamesPanel";
 import { AnexosPanel } from "./AnexosPanel";
+import { PacienteInsumosPanel } from "./PacienteInsumosPanel";
 import { ProblemasPanel } from "./ProblemasPanel";
 import { FolhaDeRosto } from "./FolhaDeRosto";
 import { DocumentoClinico } from "./DocumentoClinico";
@@ -124,7 +126,7 @@ const STAGES = [
   { key: "retorno_vip", label: "Retorno VIP" },
 ];
 
-type DrawerTab = "folha" | "resumo" | "prontuario" | "exames" | "anexos" | "propostas" | "financeiro";
+type DrawerTab = "folha" | "resumo" | "prontuario" | "exames" | "anexos" | "insumos" | "propostas" | "financeiro";
 
 type DesfechoTipo = "liberar" | "retorno" | "encaminhar";
 
@@ -692,6 +694,17 @@ export const PatientDrawer360: React.FC<{
                 <Paperclip size={14} /> Anexos
               </button>
             )}
+            {clinical && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "insumos"}
+                className={`p360-tab${tab === "insumos" ? " is-active" : ""}`}
+                onClick={() => setTab("insumos")}
+              >
+                <Package size={14} /> Insumos / Lotes
+              </button>
+            )}
             {canPlans && (
             <button
               type="button"
@@ -765,6 +778,14 @@ export const PatientDrawer360: React.FC<{
 
                 {tab === "anexos" && patient && clinical && (
                   <AnexosPanel patientId={patient.id} appointmentId={atendimento?.appointmentId} canDeleteAll={isGestao} />
+                )}
+
+                {tab === "insumos" && patient && clinical && (
+                  <PacienteInsumosPanel
+                    patientId={patient.id}
+                    appointmentId={atendimento?.appointmentId}
+                    appointments={data?.appointments || []}
+                  />
                 )}
 
                 {tab === "resumo" && (

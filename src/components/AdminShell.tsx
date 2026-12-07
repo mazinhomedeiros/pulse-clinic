@@ -16,6 +16,7 @@ import {
   Contact,
   ListOrdered,
   Moon,
+  Package,
   Palette,
   Settings,
   BookOpenCheck,
@@ -130,6 +131,13 @@ const ALL_NAV_ITEMS: NavDef[] = [
     shortDesc: "Consultas, exames e procedimentos, com preço e código SUS",
     group: "faturamento",
     icon: Stethoscope,
+  },
+  {
+    id: "estoque",
+    label: "Estoque",
+    shortDesc: "Insumos, lotes, validades e consumo por paciente",
+    group: "faturamento",
+    icon: Package,
   },
   {
     id: "contratos",

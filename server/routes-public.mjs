@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { origemPublica } from "./security.mjs";
 import { tvChaveDe } from "./fila.mjs";
+import { fetchExternalBusyIntervals, scheduleGoogleSync } from "./google-calendar.mjs";
 import express from "express";
 import {
   makeId,
@@ -195,7 +196,7 @@ export function isProfessionalSlotFree(
   professional,
   startsAtIso,
   durationMin,
-  { excludeAppointmentId = null, allowPast = false, now = new Date() } = {},
+  { excludeAppointmentId = null, allowPast = false, now = new Date(), externalBusy = [] } = {},
 ) {
   const normalizedStart = toSaoPauloIso(startsAtIso);
   if (!normalizedStart) return { ok: false, reason: "Horario invalido." };
@@ -254,6 +255,12 @@ export function isProfessionalSlotFree(
     }
   }
 
+  for (const busy of externalBusy || []) {
+    if (intervalsOverlap(startMs, endMs, busy.startMs, busy.endMs)) {
+      return { ok: false, reason: "Horario indisponivel na agenda da profissional." };
+    }
+  }
+
   return {
     ok: true,
     startsAt: normalizedStart,
@@ -273,6 +280,7 @@ export function computeAvailableSlots(
     durationMin = 45,
     professionalId = null,
     now = new Date(),
+    externalBusy = [],
   } = {},
 ) {
   const safeDays = Math.min(14, Math.max(1, Number(days) || 1));
@@ -345,7 +353,9 @@ export function computeAvailableSlots(
 
         if (startMs < minAllowedMs) continue;
 
-        const hasConflict = profBusy.some((b) => intervalsOverlap(startMs, endMs, b.startMs, b.endMs));
+        const hasConflict =
+          profBusy.some((b) => intervalsOverlap(startMs, endMs, b.startMs, b.endMs)) ||
+          (externalBusy || []).some((b) => intervalsOverlap(startMs, endMs, b.startMs, b.endMs));
         if (hasConflict) continue;
 
         const timeLabel = minutesToTimeStr(m);
@@ -475,7 +485,7 @@ export function createPublicRouter(db) {
   });
 
   // Dados completos da Landing Page da clinica
-  router.get(["/clinic", "/clinic/:slug"], (req, res) => {
+  router.get(["/clinic", "/clinic/:slug"], async (req, res) => {
     const clinic = findClinicBySlugOrDefault(db, req.params.slug);
     if (!clinic) {
       return res.status(404).json({ error: "Clinica nao encontrada.", code: "CLINIC_NOT_FOUND" });
@@ -492,10 +502,18 @@ export function createPublicRouter(db) {
       .map(formatServicePublic);
 
     const defaultDuration = services[0]?.durationMin || 45;
+    const today = getSaoPauloTodayDateStr();
+    const externalBusy = await fetchExternalBusyIntervals(
+      db,
+      clinic.id,
+      `${today}T00:00:00${TZ_OFFSET}`,
+      `${addDaysToDateStr(today, 7)}T23:59:59${TZ_OFFSET}`,
+    );
     const previewSlots = computeAvailableSlots(db, clinic, {
-      date: getSaoPauloTodayDateStr(),
+      date: today,
       days: 7,
       durationMin: defaultDuration,
+      externalBusy,
     });
 
     return res.json({
@@ -507,7 +525,7 @@ export function createPublicRouter(db) {
   });
 
   // Calculo real de horarios disponiveis sem conflito
-  router.get("/clinic/:slug/slots", (req, res) => {
+  router.get("/clinic/:slug/slots", async (req, res) => {
     const clinic = findClinicBySlugOrDefault(db, req.params.slug);
     if (!clinic) {
       return res.status(404).json({ error: "Clinica nao encontrada.", code: "CLINIC_NOT_FOUND" });
@@ -531,17 +549,25 @@ export function createPublicRouter(db) {
       }
     }
 
+    const safeDays = Math.min(14, Math.max(1, Number(days) || 1));
+    const externalBusy = await fetchExternalBusyIntervals(
+      db,
+      clinic.id,
+      `${date}T00:00:00${TZ_OFFSET}`,
+      `${addDaysToDateStr(date, safeDays - 1)}T23:59:59${TZ_OFFSET}`,
+    );
     const result = computeAvailableSlots(db, clinic, {
       date,
-      days,
+      days: safeDays,
       durationMin,
       professionalId,
+      externalBusy,
     });
 
     return res.json({
       clinicSlug: clinic.slug,
       date,
-      daysRequested: Math.min(14, Math.max(1, Number(days) || 1)),
+      daysRequested: safeDays,
       durationMin,
       ...result,
     });
@@ -626,6 +652,15 @@ export function createPublicRouter(db) {
       }
 
       const nowIso = new Date().toISOString();
+      const bookDateStr = String(startsAtRaw || "").slice(0, 10);
+      const externalBusy = /^\d{4}-\d{2}-\d{2}$/.test(bookDateStr)
+        ? await fetchExternalBusyIntervals(
+            db,
+            clinic.id,
+            `${bookDateStr}T00:00:00${TZ_OFFSET}`,
+            `${bookDateStr}T23:59:59${TZ_OFFSET}`,
+          )
+        : [];
       let selectedProf = null;
       let slotCheck = null;
       let patientId = null;
@@ -634,7 +669,9 @@ export function createPublicRouter(db) {
       db.exec("BEGIN IMMEDIATE");
       try {
         for (const prof of candidates) {
-          const check = isProfessionalSlotFree(db, clinic, prof, startsAtRaw, service.duration_min);
+          const check = isProfessionalSlotFree(db, clinic, prof, startsAtRaw, service.duration_min, {
+            externalBusy,
+          });
           if (check.ok) {
             selectedProf = prof;
             slotCheck = check;
@@ -811,6 +848,9 @@ export function createPublicRouter(db) {
       const whatsappMsg = `Ola! Acabei de agendar ${service.name} com ${selectedProf.name} para ${dayLabel} as ${hourLabel}. Meu nome e ${patientName}.`;
       const whatsappUrl = buildWhatsAppLink(clinic.whatsapp || clinic.phone, whatsappMsg);
 
+      // Sincronizacao em tempo real com Google Agenda (se configurada)
+      scheduleGoogleSync(db, clinic.id, appointmentId);
+
       // Disparo assincrono de webhook sem travar a resposta do paciente
       dispatchWebhookEvent(db, clinic.id, "appointment.created", {
         appointment_id: appointmentId,
@@ -973,7 +1013,7 @@ export function createPublicRouter(db) {
   });
 
   // Portal de confirmacao self-service (POST: confirm | reschedule | cancel | declare_pix)
-  router.post("/confirm/:token", (req, res) => {
+  router.post("/confirm/:token", async (req, res) => {
     const row = loadAppointmentByToken(db, req.params.token, "confirm_token");
     if (!row) {
       return res.status(404).json({
@@ -1055,8 +1095,18 @@ export function createPublicRouter(db) {
         return res.status(404).json({ error: "Profissional nao encontrado.", code: "PROFESSIONAL_NOT_FOUND" });
       }
 
+      const reschDateStr = String(newStartsAt || "").slice(0, 10);
+      const externalBusy = /^\d{4}-\d{2}-\d{2}$/.test(reschDateStr)
+        ? await fetchExternalBusyIntervals(
+            db,
+            clinic.id,
+            `${reschDateStr}T00:00:00${TZ_OFFSET}`,
+            `${reschDateStr}T23:59:59${TZ_OFFSET}`,
+          )
+        : [];
       const check = isProfessionalSlotFree(db, clinic, prof, newStartsAt, row.duration_min, {
         excludeAppointmentId: row.id,
+        externalBusy,
       });
       if (!check.ok) {
         return res.status(409).json({ error: check.reason, code: "SLOT_CONFLICT" });
@@ -1072,6 +1122,7 @@ export function createPublicRouter(db) {
         WHERE id = ?
       `).run(prof.id, check.startsAt, check.endsAt, nowIso, nextNotes, nowIso, row.id);
 
+      scheduleGoogleSync(db, row.clinic_id, row.id);
       dispatchWebhookEvent(db, row.clinic_id, "appointment.rescheduled", {
         appointment_id: row.id,
         patient_name: row.patient_name,
@@ -1101,6 +1152,7 @@ export function createPublicRouter(db) {
         WHERE id = ?
       `).run(nextNotes, nowIso, row.id);
 
+      scheduleGoogleSync(db, row.clinic_id, row.id);
       dispatchWebhookEvent(db, row.clinic_id, "appointment.cancelled", {
         appointment_id: row.id,
         patient_name: row.patient_name,

@@ -16,6 +16,7 @@ export type AdminSection =
   | "ia"
   | "atendimentos"
   | "servicos"
+  | "estoque"
   | "relatorios"
   | "contratos"
   | "consulta"
@@ -65,6 +66,9 @@ const ADMIN_SECTIONS: Record<string, AdminSection> = {
   atendimento: "atendimentos",
   servicos: "servicos",
   procedimentos: "servicos",
+  estoque: "estoque",
+  insumos: "estoque",
+  lotes: "estoque",
   relatorios: "relatorios",
   relatorio: "relatorios",
   contratos: "contratos",

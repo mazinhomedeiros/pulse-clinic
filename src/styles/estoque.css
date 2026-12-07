@@ -1,0 +1,124 @@
+/* ---------- Estoque clínico (lotes, validades e rastreabilidade) ---------- */
+.est-wrap { display: grid; gap: 20px; }
+.est-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.est-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+@media (max-width: 960px) { .est-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .est-kpis { grid-template-columns: 1fr; } }
+
+.est-kpi {
+  background: var(--superficie);
+  border: 1px solid var(--linha);
+  border-radius: 20px;
+  padding: 18px 20px;
+  display: grid;
+  gap: 6px;
+}
+.est-kpi-label { font-size: 12.5px; color: var(--tinta-3); font-weight: 600; }
+.est-kpi-val { font-size: 26px; font-weight: 800; color: var(--tinta-1); line-height: 1.1; }
+.est-kpi.is-warn .est-kpi-val { color: var(--alerta); }
+.est-kpi.is-err .est-kpi-val { color: var(--erro); }
+.est-kpi.is-ok .est-kpi-val { color: var(--ok); }
+.est-kpi small { font-size: 12px; color: var(--tinta-3); }
+
+.est-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+.est-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; flex: 1; }
+.est-tabs { display: inline-flex; gap: 6px; padding: 4px; border-radius: 999px; background: var(--rebaixo); }
+.est-tab {
+  border: 0; background: transparent; color: var(--tinta-2); font-size: 13px; font-weight: 650;
+  padding: 7px 14px; border-radius: 999px; cursor: pointer;
+}
+.est-tab.is-active { background: var(--superficie); color: var(--tinta-1); box-shadow: var(--sombra-sm); }
+
+.est-list { display: grid; gap: 12px; }
+.est-card {
+  background: var(--superficie);
+  border: 1px solid var(--linha);
+  border-radius: 20px;
+  padding: 18px 20px;
+  display: grid;
+  gap: 12px;
+}
+.est-card-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.est-card-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.est-card-title h3 { margin: 0; font-size: 16px; color: var(--tinta-1); }
+.est-meta { font-size: 12.5px; color: var(--tinta-3); margin-top: 3px; }
+.est-card-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+.est-badge {
+  display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px;
+  font-size: 11.5px; font-weight: 700;
+}
+.est-badge.ok { background: var(--ok-suave); color: var(--ok); }
+.est-badge.warn { background: var(--alerta-suave); color: var(--alerta); }
+.est-badge.err { background: var(--erro-suave); color: var(--erro); }
+.est-badge.muted { background: var(--rebaixo); color: var(--tinta-2); }
+
+.est-batches { width: 100%; border-collapse: collapse; font-size: 13px; }
+.est-batches th { text-align: left; font-size: 11.5px; color: var(--tinta-3); font-weight: 650; padding: 6px 8px; border-bottom: 1px solid var(--linha); }
+.est-batches td { padding: 8px; border-bottom: 1px solid var(--linha); color: var(--tinta-1); vertical-align: middle; }
+.est-batches tr:last-child td { border-bottom: 0; }
+
+.est-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 680px) { .est-form-grid { grid-template-columns: 1fr; } }
+.est-field { display: grid; gap: 5px; }
+.est-field > span { font-size: 12.5px; font-weight: 650; color: var(--tinta-2); }
+.est-field small { font-size: 11.5px; color: var(--tinta-3); }
+
+.est-panel-form {
+  background: var(--rebaixo);
+  border: 1px solid var(--linha);
+  border-radius: 18px;
+  padding: 16px;
+  display: grid;
+  gap: 12px;
+}
+
+.est-notice {
+  padding: 10px 14px; border-radius: 12px; font-size: 13px; font-weight: 600;
+  display: flex; align-items: center; gap: 8px;
+}
+.est-notice.ok { background: var(--ok-suave); color: var(--ok); border: 1px solid var(--ok-borda); }
+.est-notice.err { background: var(--erro-suave); color: var(--erro); border: 1px solid var(--erro-borda); }
+
+/* ---------- Painel de Insumos dentro da Ficha 360 ---------- */
+.pin-wrap { display: grid; gap: 16px; }
+.pin-form {
+  background: var(--rebaixo);
+  border: 1px solid var(--linha);
+  border-radius: 16px;
+  padding: 14px;
+  display: grid;
+  gap: 10px;
+}
+.pin-list { display: grid; gap: 8px; }
+.pin-row {
+  background: var(--superficie);
+  border: 1px solid var(--linha);
+  border-radius: 14px;
+  padding: 12px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+.pin-row-main { display: grid; gap: 3px; }
+.pin-row-main strong { font-size: 14px; color: var(--tinta-1); }
+.pin-row-main small { font-size: 12px; color: var(--tinta-3); }
+
+/* ---------- Google Agenda em Configurações ---------- */
+.gcal-wrap { display: grid; gap: 16px; }
+.gcal-steps {
+  margin: 0; padding-left: 18px; display: grid; gap: 6px;
+  font-size: 13px; color: var(--tinta-2); line-height: 1.5;
+}
+.gcal-feed-box {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  padding: 10px 12px; border-radius: 12px; background: var(--rebaixo); border: 1px solid var(--linha);
+}
+.gcal-feed-box code {
+  flex: 1; min-width: 200px; font-size: 12px; word-break: break-all;
+  font-family: var(--fonte-codigo); color: var(--tinta-1);
+}
+.gcal-toggles { display: grid; gap: 8px; }
+.gcal-toggle { display: flex; align-items: center; gap: 10px; font-size: 13.5px; color: var(--tinta-1); cursor: pointer; }
