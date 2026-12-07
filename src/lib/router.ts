@@ -23,6 +23,7 @@ export type AdminSection =
 
 export type AppRoute =
   | { kind: "landing"; slug: string | null }
+  | { kind: "book"; slug: string | null }
   | { kind: "confirm"; token: string }
   | { kind: "triage"; token: string }
   | { kind: "proposal"; token: string }
@@ -88,6 +89,9 @@ export function parseRoute(pathname: string): AppRoute {
 
   if (first === "c" && second) {
     return { kind: "landing", slug: decodeURIComponent(second) };
+  }
+  if (first === "agendar") {
+    return { kind: "book", slug: second ? decodeURIComponent(second) : null };
   }
   if (first === "confirmar" && second) {
     return { kind: "confirm", token: decodeURIComponent(second) };

@@ -168,8 +168,17 @@ export function createApp({
         return htmlCache.text;
       };
       const esc = (t) => String(t || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+      const externalSiteUrl = String(process.env.PULSO_EXTERNAL_SITE_URL || "").trim().replace(/\/$/, "");
       app.get(/^\/(?!api\/).*/, (req, res) => {
-        const m = req.path.match(/^\/(?:c\/([^/]+)\/?)?$/);
+        if (externalSiteUrl) {
+          if (req.path === "/") {
+            return res.redirect(302, "/admin");
+          }
+          if (/^\/c\/[^/]+\/?$/.test(req.path)) {
+            return res.redirect(302, externalSiteUrl);
+          }
+        }
+        const m = req.path.match(/^\/(?:(?:c|agendar)\/([^/]+)\/?|agendar\/?)?$/);
         if (!m) return res.sendFile(indexHtml);
         const clinic = m[1]
           ? db.prepare("SELECT name, city, state, tagline, specialty, logo_url FROM clinics WHERE slug = ?").get(decodeURIComponent(m[1]))

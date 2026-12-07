@@ -696,6 +696,7 @@ export function createAuthRouter(db, { rateLimiter = createRateLimiter() } = {})
       needsSetup: userCount === 0,
       setupTokenRequired: userCount === 0 && isSetupTokenRequired(),
       demoAvailable: isDemoEnabled() && Boolean(demoUser),
+      externalSiteUrl: String(process.env.PULSO_EXTERNAL_SITE_URL || "").trim().replace(/\/$/, "") || null,
       // Pessoas da equipe demo que dá para "ser" no login (só com a clínica demo).
       demoRoles:
         isDemoEnabled() && demoUser && db.prepare("SELECT 1 FROM clinics WHERE id = ?").get(DEMO_CLINIC_ID)

@@ -55,6 +55,7 @@ interface AdminShellProps {
   space: Access;
   accesses: Access[];
   onSpaceChange: (space: Access) => void;
+  externalSiteUrl?: string | null;
   children: React.ReactNode;
 }
 
@@ -236,6 +237,7 @@ export const AdminShell: React.FC<AdminShellProps> = ({
   space,
   accesses,
   onSpaceChange,
+  externalSiteUrl = null,
   children,
 }) => {
   const spaceDef = SPACES[space] || SPACES.gestao;
@@ -380,9 +382,22 @@ export const AdminShell: React.FC<AdminShellProps> = ({
     list.push({
       id: "open-site",
       group: "Ação",
-      label: "Abrir Landing Page pública",
-      sub: `/c/${clinicSlug}`,
-      run: () => navigate(`/c/${clinicSlug}`),
+      label: externalSiteUrl ? "Abrir site oficial" : "Abrir Landing Page pública",
+      sub: externalSiteUrl ? externalSiteUrl.replace(/^https?:\/\//, "") : `/c/${clinicSlug}`,
+      run: () => {
+        if (externalSiteUrl) {
+          window.open(externalSiteUrl, "_blank", "noopener,noreferrer");
+        } else {
+          navigate(`/c/${clinicSlug}`);
+        }
+      },
+    });
+    list.push({
+      id: "open-booking",
+      group: "Ação",
+      label: "Abrir link de agendamento direto",
+      sub: "/agendar",
+      run: () => window.open("/agendar", "_blank", "noopener,noreferrer"),
     });
     if (tvOk)
       list.push({
@@ -615,12 +630,12 @@ export const AdminShell: React.FC<AdminShellProps> = ({
             </a>
             )}
             <a
-              href={`/c/${clinicSlug}`}
+              href={externalSiteUrl || `/c/${clinicSlug}`}
               target="_blank"
               rel="noopener noreferrer"
               className="px-icon-btn"
-              title="Abrir site público da clínica"
-              aria-label="Abrir site público da clínica"
+              title={externalSiteUrl ? `Abrir site oficial (${externalSiteUrl.replace(/^https?:\/\//, "")})` : "Abrir site público da clínica"}
+              aria-label={externalSiteUrl ? "Abrir site oficial" : "Abrir site público da clínica"}
             >
               <ExternalLink size={16} strokeWidth={1.9} />
             </a>

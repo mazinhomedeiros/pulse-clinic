@@ -118,6 +118,7 @@ function formatClinicPublic(clinic) {
     tvNotice: clinic.tv_notice,
     pixConfigured: Boolean(clinic.pix_key && clinic.pix_key.trim()),
     isDemo: Boolean(clinic.is_demo),
+    externalSiteUrl: String(process.env.PULSO_EXTERNAL_SITE_URL || "").trim().replace(/\/$/, "") || null,
   };
 }
 

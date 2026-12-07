@@ -19,6 +19,7 @@ interface AuthGateProps {
   needsSetup: boolean;
   setupTokenRequired?: boolean;
   demoAvailable: boolean;
+  externalSiteUrl?: string | null;
   theme: "light" | "dark";
   onToggleTheme: () => void;
   onAuthenticated: (payload: AuthMeResponse) => void;
@@ -41,6 +42,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   needsSetup,
   setupTokenRequired = false,
   demoAvailable,
+  externalSiteUrl = null,
   theme,
   onToggleTheme,
   onAuthenticated,
@@ -432,17 +434,29 @@ export const AuthGate: React.FC<AuthGateProps> = ({
           )}
 
           <div className="auth-links-row">
-            <a
-              className="auth-text-link"
-              href="/"
-              onClick={(e) => {
-                e.preventDefault();
-                navigate("/");
-              }}
-            >
-              <ExternalLink size={15} strokeWidth={1.9} />
-              <span>Ver Landing Page pública</span>
-            </a>
+            {externalSiteUrl ? (
+              <a
+                className="auth-text-link"
+                href={externalSiteUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <ExternalLink size={15} strokeWidth={1.9} />
+                <span>Abrir site oficial ({externalSiteUrl.replace(/^https?:\/\//, "")})</span>
+              </a>
+            ) : (
+              <a
+                className="auth-text-link"
+                href="/"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate("/");
+                }}
+              >
+                <ExternalLink size={15} strokeWidth={1.9} />
+                <span>Ver Landing Page pública</span>
+              </a>
+            )}
           </div>
         </main>
       </div>

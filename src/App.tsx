@@ -18,6 +18,10 @@ import { PrimeiroAcesso } from "./components/PrimeiroAcesso";
 import type { PrimeiroAcesso as PrimeiroAcessoStatus } from "./lib/api";
 import { ClinicLandingPage } from "./pages/ClinicLandingPage";
 
+const BookingOnlyPage = lazy(() =>
+  import("./pages/BookingOnlyPage").then((m) => ({ default: m.BookingOnlyPage })),
+);
+
 const ConfirmPage = lazy(() =>
   import("./pages/ConfirmPage").then((m) => ({ default: m.ConfirmPage })),
 );
@@ -275,6 +279,13 @@ export const App: React.FC = () => {
   if (route.kind === "landing") {
     return <ClinicLandingPage slug={route.slug} />;
   }
+  if (route.kind === "book") {
+    return (
+      <Suspense fallback={<ModuleFallback />}>
+        <BookingOnlyPage slug={route.slug} />
+      </Suspense>
+    );
+  }
   if (route.kind === "confirm") {
     return (
       <Suspense fallback={<ModuleFallback />}>
@@ -324,6 +335,7 @@ export const App: React.FC = () => {
         needsSetup={auth.needsSetup}
         setupTokenRequired={Boolean(auth.setupTokenRequired)}
         demoAvailable={auth.demoAvailable}
+        externalSiteUrl={auth.externalSiteUrl || null}
         theme={theme}
         onToggleTheme={toggleTheme}
         onAuthenticated={handleAuthenticated}
@@ -350,6 +362,7 @@ export const App: React.FC = () => {
       space={space}
       accesses={accesses}
       onSpaceChange={changeSpace}
+      externalSiteUrl={auth.externalSiteUrl || null}
       theme={theme}
       badges={badges}
       onSelectClinic={handleSelectClinic}

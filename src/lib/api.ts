@@ -156,6 +156,7 @@ export interface AuthMeResponse {
   needsSetup: boolean;
   setupTokenRequired?: boolean;
   demoAvailable: boolean;
+  externalSiteUrl?: string | null;
   mfaRequired?: boolean;
   mfaToken?: string;
   usedRecoveryCode?: boolean;
@@ -425,6 +426,7 @@ export interface PublicClinicPayload {
     pixHolderName?: string;
     tvNotice?: string;
     isDemo?: boolean;
+    externalSiteUrl?: string | null;
     hours?: Array<{ dayOfWeek: number; label?: string; open: string; close: string; closed?: boolean }>;
     testimonials?: PublicTestimonialItem[];
     faqs?: PublicFaqItem[];

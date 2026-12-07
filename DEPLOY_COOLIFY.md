@@ -37,7 +37,13 @@ PULSO_TRUST_PROXY=1
 PULSO_DEMO=0
 PULSO_SETUP_TOKEN=<gere-um-codigo-forte-aqui>
 PULSO_CORS_ORIGIN=https://drafernandamota.com,https://www.drafernandamota.com
+PULSO_CLINIC_PRESET=fernanda
+PULSO_EXTERNAL_SITE_URL=https://www.drafernandamota.com
 ```
+
+> Com `PULSO_EXTERNAL_SITE_URL=https://www.drafernandamota.com`, o endereço `https://clinica.drafernandamota.com/` redireciona direto para `/admin` e `/c/:slug` redireciona para o site oficial — sem duplicar o site institucional. Para vincular agendamentos a partir de `www.drafernandamota.com`, use:
+> - Geral: `https://clinica.drafernandamota.com/agendar`
+> - Por serviço específico: `https://clinica.drafernandamota.com/agendar?servico=blefaroplastia` (aceita o ID ou parte do nome do serviço, ex.: `botox`, `laser-co2`, `vias-lacrimais`, `preenchimento`, `consulta`).
 
 > **`PULSO_TRUST_PROXY=1` é essencial no Coolify:** o Traefik fica na frente do container. Sem essa variável, o Express não reconhece HTTPS (`req.secure`), os cookies não recebem `Secure` e o limite de tentativas de login trata todos os acessos como o mesmo IP.
 >
